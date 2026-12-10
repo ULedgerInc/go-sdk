@@ -284,32 +284,48 @@ func TestSecpPrivateKeyFromHexRejectsScalarOutOfRange(t *testing.T) {
 	}
 }
 
-// TestPrivateKeyFromHexRejectsForeignPublicHalf pins the half of the invariant
-// that a self-consistent private key cannot reach. ed25519 stores its public
-// key after the seed and bls12377 stores its own in front of the scalar, and
-// both backends used to publish whatever sat in those bytes, so a spliced blob
-// loaded as a key that signs under one key and publishes another. secp256k1
-// encodes the scalar alone and mldsa87 recomputes its public half, so neither
-// has a public half in the blob to splice.
-func TestPrivateKeyFromHexRejectsForeignPublicHalf(t *testing.T) {
+// TestPrivateKeyFromHexRefusesSplicedBlob pins the half of the invariant that
+// a self-consistent private key cannot reach. Three of the four encodings
+// carry a field that is read verbatim rather than derived: ed25519 stores its
+// public key after the seed, bls12377 stores its own in front of the scalar,
+// and an ML-DSA blob carries tr, the hash of its public key, which signing
+// binds. Splicing another key's copy of that field in is the only way to tell
+// a backend that derives from one that copies, because a sound blob always
+// agrees with itself. secp256k1 encodes the scalar alone and has nothing to
+// splice.
+//
+// Every backend refuses such a blob at load, so the key never holds it. A
+// backend that merely noticed later would be worse than it sounds: the bad
+// blob would occupy the key, and the already-set guard would then refuse to
+// load a sound one over it.
+func TestPrivateKeyFromHexRefusesSplicedBlob(t *testing.T) {
 	source := deriveDomainTestKeys(t, "domain-seed-a")
 	other := deriveDomainTestKeys(t, "domain-seed-b")
+	msg := []byte("tx digest")
 
 	cases := []struct {
 		keyType KeyType
-		// splice builds a private key blob holding another key's public half.
+		field   string
+		// splice copies another key's copy of that field into this blob.
 		splice func(mine, theirs []byte) []byte
 	}{
-		{KeyTypeED25519, func(mine, theirs []byte) []byte {
+		{KeyTypeED25519, "public key", func(mine, theirs []byte) []byte {
 			spliced := make([]byte, len(mine))
 			copy(spliced, mine)
 			copy(spliced[ed25519.SeedSize:], theirs[ed25519.SeedSize:])
 			return spliced
 		}},
-		{KeyTypeBLS12377, func(mine, theirs []byte) []byte {
+		{KeyTypeBLS12377, "public key", func(mine, theirs []byte) []byte {
 			spliced := make([]byte, len(mine))
 			copy(spliced, theirs)
 			copy(spliced[sizePublicKey:], mine[sizePublicKey:])
+			return spliced
+		}},
+		// tr sits at bytes 64..128 of an ML-DSA blob, after rho and key.
+		{KeyTypeMlDSA87, "tr", func(mine, theirs []byte) []byte {
+			spliced := make([]byte, len(mine))
+			copy(spliced, mine)
+			copy(spliced[64:128], theirs[64:128])
 			return spliced
 		}},
 	}
@@ -327,18 +343,20 @@ func TestPrivateKeyFromHexRejectsForeignPublicHalf(t *testing.T) {
 
 			key := newDomainTestKey(t, c.keyType)
 			if err := key.GeneratePrivateKeyFromHex(BytesToHex(c.splice(mine, theirs))); err == nil {
-				t.Fatalf("accepted a private key carrying another key's public half, publishing %s",
-					key.GetPublicKeyHex(true))
+				t.Fatalf("accepted a blob carrying another key's %s, publishing %s",
+					c.field, key.GetPublicKeyHex(true))
 			}
 
-			// The unspliced blob must still load, so the check is not simply
-			// refusing everything.
-			sound := newDomainTestKey(t, c.keyType)
-			if err := sound.GeneratePrivateKeyFromHex(BytesToHex(mine)); err != nil {
+			// A refused blob must leave the key loadable, so a sound one still
+			// goes in afterwards rather than meeting the already-set guard.
+			if err := key.GeneratePrivateKeyFromHex(BytesToHex(mine)); err != nil {
 				t.Fatalf("rejected a sound private key: %v", err)
 			}
-			if got, want := sound.GetPublicKeyHex(true), source[c.keyType].GetPublicKeyHex(true); got != want {
+			if got, want := key.GetPublicKeyHex(true), source[c.keyType].GetPublicKeyHex(true); got != want {
 				t.Fatalf("published %s, want %s", got, want)
+			}
+			if _, err := key.SignWithContext(DomainTransaction, msg); err != nil {
+				t.Fatalf("a sound key cannot sign: %v", err)
 			}
 		})
 	}

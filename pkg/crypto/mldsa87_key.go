@@ -1,10 +1,20 @@
 package crypto
 
 import (
+	"bytes"
+	"crypto/sha3"
 	"fmt"
 	"hash"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa87"
+)
+
+// An ML-DSA private key is rho(32) + key(32) + tr(64) + s1 + s2 + t0, so tr
+// begins once the first 64 bytes are past. FIPS 204 defines tr as 64 bytes of
+// SHAKE256 over the packed public key.
+const (
+	mldsa87TrOffset = 64
+	mldsa87TrSize   = 64
 )
 
 type MLDSA87Key struct {
@@ -137,11 +147,37 @@ func (key *MLDSA87Key) GeneratePrivateKeyFromHex(hex string) error {
 		return fmt.Errorf("unable to unmarshal private key, %w", err)
 	}
 
-	// The public half always comes from the private one, which recomputes it.
-	// Keeping a public key that was loaded earlier would leave the two halves
-	// describing different keys, signing under one and publishing the other.
+	// The public half comes from the private one, never from a public key
+	// loaded earlier, which would leave the two describing different keys.
+	publicKey, ok := privateKey.Public().(*mldsa87.PublicKey)
+	if !ok {
+		return fmt.Errorf("private key did not yield an mldsa87 public key")
+	}
+
+	packed, err := publicKey.MarshalBinary()
+	if err != nil {
+		return fmt.Errorf("unable to marshal the public key, %w", err)
+	}
+
+	// tr is recomputed and the blob refused when the two disagree. Unpack reads
+	// tr verbatim and Public() hands back a public key that shares it, while
+	// signing binds it, so a blob carrying another key's tr would otherwise
+	// load clean, publish the right public key, and produce signatures that
+	// only a third party rebuilding the public key rejects. The packed public
+	// key carries rho and t1 alone, so it survives such a splice intact and can
+	// say what tr had to be. Refusing here rather than letting the signing
+	// self-check catch it keeps a bad blob from occupying the key, which the
+	// guard above would then refuse to load a sound blob over.
+	shake := sha3.NewSHAKE256()
+	shake.Write(packed)
+	expected := make([]byte, mldsa87TrSize)
+	shake.Read(expected)
+	if !bytes.Equal(expected, privKeyBytes[mldsa87TrOffset:mldsa87TrOffset+mldsa87TrSize]) {
+		return fmt.Errorf("mldsa87 private key does not carry its own public half")
+	}
+
 	key.privateKey = privateKey
-	key.publicKey = privateKey.Public().(*mldsa87.PublicKey)
+	key.publicKey = publicKey
 	return nil
 }
 
