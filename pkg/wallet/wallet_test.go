@@ -2,6 +2,7 @@ package wallet
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,9 +20,11 @@ func TestGetWalletFromPrivateKey(t *testing.T) {
 		wantErr       bool
 	}{
 		{
+			// The public key is the one this private key actually carries. It
+			// used to be an unrelated key, which the loader accepted silently.
 			name:          "valid private key",
 			privateKeyHex: "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
-			publicKeyHex:  "04f2f0fd15ba3a7f4ba62cd705c4df8094917e7e85cab345beaf0b378f84a3422ced9a9cf925c05ded76c63ab677207287a5b64b2fb683803abef934259fa37c5d",
+			publicKeyHex:  "04BB50E2D89A4ED70663D080659FE0AD4B9BC3E06C17A227433966CB59CEEE020DECDDBF6E00192011648D13B1C00AF770C0C1BB609D4D3A5C98A43772E0E18EF4",
 			wantErr:       false,
 		},
 		{
@@ -134,7 +137,12 @@ func TestEveryWalletConstructionSignsUnderDomains(t *testing.T) {
 	}
 }
 
-func TestWalletWithMismatchedKeyHalvesCannotSign(t *testing.T) {
+// TestWalletFromHexRejectsMismatchedKeyHalves pins that a wallet cannot be
+// built from halves that name different keys. Loading a private key derives
+// its own public half, so such a wallet would otherwise take the address of
+// the private key it was given and quietly ignore the public key the caller
+// asked for, leaving every transaction it signs rejected by the node.
+func TestWalletFromHexRejectsMismatchedKeyHalves(t *testing.T) {
 	for _, kt := range signingKeyTypes {
 		t.Run(kt.String(), func(t *testing.T) {
 			a, _, err := GenerateNewWallet("pw", kt, "", nil, DefaultEntropy)
@@ -145,15 +153,10 @@ func TestWalletWithMismatchedKeyHalvesCannotSign(t *testing.T) {
 			if err != nil {
 				t.Fatalf("GenerateNewWallet: %v", err)
 			}
-			mixed, err := GetWalletFromHex(b.key.GetPublicKeyHex(false), a.key.GetPrivateKeyHex(), kt)
-			if err != nil {
-				t.Fatalf("GetWalletFromHex: %v", err)
-			}
-			if sig, err := mixed.GetKey().SignWithContext(crypto.DomainTransaction, []byte("tx digest")); err == nil {
-				t.Fatalf("SignWithContext with mismatched key halves = %x, want the self-check error", sig)
-			}
-			if sig, err := mixed.GetKey().SignData([]byte("tx digest")); err == nil {
-				t.Fatalf("SignData with mismatched key halves = %x, want the self-check error", sig)
+
+			_, err = GetWalletFromHex(b.key.GetPublicKeyHex(false), a.key.GetPrivateKeyHex(), kt)
+			if !errors.Is(err, ErrKeyPairMismatch) {
+				t.Fatalf("GetWalletFromHex = %v, want ErrKeyPairMismatch", err)
 			}
 		})
 	}

@@ -130,9 +130,11 @@ func (key *ED25519Key) GeneratePrivateKeyFromHex(hex string) error {
 		return fmt.Errorf("invalid ed25519 private key length %d", len(privateKey))
 	}
 	key.privateKey = privateKey
-	if key.publicKey == nil {
-		key.publicKey = key.privateKey.Public().(ed25519.PublicKey)
-	}
+
+	// The public half always comes from the private one. Keeping a public key
+	// that was loaded earlier would leave the two halves naming different
+	// points, which signs under one key and publishes another.
+	key.publicKey = key.privateKey.Public().(ed25519.PublicKey)
 	return nil
 }
 

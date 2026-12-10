@@ -2,8 +2,12 @@ package crypto
 
 import (
 	"errors"
+	"fmt"
+	"math/big"
 	"strings"
 	"testing"
+
+	"github.com/consensys/gnark-crypto/ecc/secp256k1/fr"
 )
 
 var domainTestKeyTypes = []KeyType{KeyTypeSecp256k1, KeyTypeMlDSA87, KeyTypeED25519, KeyTypeBLS12377}
@@ -110,12 +114,18 @@ func TestSignRefusesMismatchedPublicKey(t *testing.T) {
 	msg := []byte("checkpoint receipt")
 	for _, kt := range domainTestKeyTypes {
 		t.Run(kt.String(), func(t *testing.T) {
+			// Loading a private key derives its own public half, so the two
+			// can only be made to disagree by replacing the public half
+			// afterwards. ed25519 and mldsa87 refuse that outright; the other
+			// two allow it and then refuse to sign. Either way a key never
+			// signs under halves that name different points.
 			key := newDomainTestKey(t, kt)
-			if err := key.GeneratePublicKeyFromHex(true, keysB[kt].GetPublicKeyHex(true)); err != nil {
-				t.Fatalf("GeneratePublicKeyFromHex: %v", err)
-			}
 			if err := key.GeneratePrivateKeyFromHex(keysA[kt].GetPrivateKeyHex()); err != nil {
 				t.Fatalf("GeneratePrivateKeyFromHex: %v", err)
+			}
+
+			if err := key.GeneratePublicKeyFromHex(true, keysB[kt].GetPublicKeyHex(true)); err != nil {
+				return
 			}
 			if sig, err := key.SignData(msg); !errors.Is(err, errSignatureSelfCheck) {
 				t.Fatalf("SignData = (%x, %v), want the self-check error", sig, err)
@@ -130,7 +140,7 @@ func TestSignRefusesMismatchedPublicKey(t *testing.T) {
 func TestPrivateKeyFromHexAloneCanSign(t *testing.T) {
 	source := deriveDomainTestKeys(t, "domain-seed-a")
 	msg := []byte("operator challenge")
-	for _, kt := range []KeyType{KeyTypeMlDSA87, KeyTypeED25519, KeyTypeBLS12377} {
+	for _, kt := range domainTestKeyTypes {
 		t.Run(kt.String(), func(t *testing.T) {
 			key := newDomainTestKey(t, kt)
 			if err := key.GeneratePrivateKeyFromHex(source[kt].GetPrivateKeyHex()); err != nil {
@@ -212,6 +222,62 @@ func TestRawSignatureCannotPoseAsDomainSignature(t *testing.T) {
 				if ok, _ := key.VerifyWithContext(DomainCheckpointReceipt, msg, rawSig); ok {
 					t.Fatal("raw signature over the tagged bytes verified as a domain signature")
 				}
+			}
+		})
+	}
+}
+
+// TestPrivateKeyFromHexIgnoresLoadedPublicKey pins that the public half comes
+// from the private key being loaded and not from whatever the key already
+// held. Every backend used to keep a public key that was already present, so
+// a key that had loaded an unrelated one ended up with halves that disagree.
+func TestPrivateKeyFromHexIgnoresLoadedPublicKey(t *testing.T) {
+	source := deriveDomainTestKeys(t, "domain-seed-a")
+	other := deriveDomainTestKeys(t, "domain-seed-b")
+	msg := []byte("operator challenge")
+
+	for _, kt := range domainTestKeyTypes {
+		t.Run(kt.String(), func(t *testing.T) {
+			key := newDomainTestKey(t, kt)
+			if err := key.GeneratePublicKeyFromHex(true, other[kt].GetPublicKeyHex(true)); err != nil {
+				t.Fatalf("GeneratePublicKeyFromHex: %v", err)
+			}
+			if err := key.GeneratePrivateKeyFromHex(source[kt].GetPrivateKeyHex()); err != nil {
+				t.Fatalf("GeneratePrivateKeyFromHex: %v", err)
+			}
+
+			if got, want := key.GetPublicKeyHex(true), source[kt].GetPublicKeyHex(true); got != want {
+				t.Fatalf("the key publishes %s, want the public half of the key it loaded, %s", got, want)
+			}
+
+			// Signing checks its own output against the public half, so a pair
+			// whose halves disagree cannot sign at all.
+			if _, err := key.SignWithContext(DomainOperatorLogin, msg); err != nil {
+				t.Fatalf("SignWithContext: %v", err)
+			}
+		})
+	}
+}
+
+// TestSecpPrivateKeyFromHexRejectsScalarOutOfRange pins the range the loader
+// needs now that it multiplies the generator by the value it is given. Zero
+// gives the point at infinity, and a value at or above the group order is
+// reduced during multiplication, which would leave the stored scalar naming a
+// different point than the public half.
+func TestSecpPrivateKeyFromHexRejectsScalarOutOfRange(t *testing.T) {
+	order := fr.Modulus()
+
+	cases := map[string]string{
+		"zero":        strings.Repeat("00", 32),
+		"group order": fmt.Sprintf("%064x", order),
+		"above order": fmt.Sprintf("%064x", new(big.Int).Add(order, big.NewInt(1))),
+	}
+
+	for name, privateKeyHex := range cases {
+		t.Run(name, func(t *testing.T) {
+			key := newDomainTestKey(t, KeyTypeSecp256k1)
+			if err := key.GeneratePrivateKeyFromHex(privateKeyHex); err == nil {
+				t.Fatalf("accepted a %s private key", name)
 			}
 		})
 	}

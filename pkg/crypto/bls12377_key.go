@@ -258,9 +258,10 @@ func (key *BLS12377Key) GeneratePrivateKeyFromHex(hex string) error {
 	if err != nil {
 		return fmt.Errorf("unable to set private key, %w", err)
 	}
-	if key.publicKey.A.IsInfinity() {
-		key.publicKey = key.privateKey.PublicKey
-	}
+	// The public half always comes from the private one. Keeping a public key
+	// that was loaded earlier would leave the two halves naming different
+	// points, which signs under one key and publishes another.
+	key.publicKey = key.privateKey.PublicKey
 
 	return nil
 }

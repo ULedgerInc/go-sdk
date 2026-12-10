@@ -134,9 +134,10 @@ func (key *MLDSA87Key) GeneratePrivateKeyFromHex(hex string) error {
 	if err != nil {
 		return fmt.Errorf("unable to unmarshal private key, %w", err)
 	}
-	if key.publicKey == nil {
-		key.publicKey = key.privateKey.Public().(*mldsa87.PublicKey)
-	}
+	// The public half always comes from the private one. Keeping a public key
+	// that was loaded earlier would leave the two halves naming different
+	// points, which signs under one key and publishes another.
+	key.publicKey = key.privateKey.Public().(*mldsa87.PublicKey)
 	return nil
 }
 
