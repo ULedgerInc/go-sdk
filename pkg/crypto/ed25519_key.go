@@ -1,6 +1,7 @@
 package crypto
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/hex"
 	"fmt"
@@ -129,12 +130,18 @@ func (key *ED25519Key) GeneratePrivateKeyFromHex(hex string) error {
 	if len(privateKey) != ed25519.PrivateKeySize {
 		return fmt.Errorf("invalid ed25519 private key length %d", len(privateKey))
 	}
-	key.privateKey = privateKey
+	// An ed25519 private key is seed || public key, and Public() hands back
+	// that trailing copy rather than deriving anything, so the blob is checked
+	// against the key its own seed produces. Without this a spliced blob loads
+	// as a key whose halves describe different keys: it would sign under the
+	// seed and publish someone else's public key.
+	derived := ed25519.NewKeyFromSeed(privateKey[:ed25519.SeedSize])
+	if !bytes.Equal(derived, privateKey) {
+		return fmt.Errorf("ed25519 private key does not carry its own public half")
+	}
 
-	// The public half always comes from the private one. Keeping a public key
-	// that was loaded earlier would leave the two halves naming different
-	// points, which signs under one key and publishes another.
-	key.publicKey = key.privateKey.Public().(ed25519.PublicKey)
+	key.privateKey = derived
+	key.publicKey = derived.Public().(ed25519.PublicKey)
 	return nil
 }
 

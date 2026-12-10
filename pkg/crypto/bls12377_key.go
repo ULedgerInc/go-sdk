@@ -1,6 +1,7 @@
 package crypto
 
 import (
+	"bytes"
 	"crypto/subtle"
 	"fmt"
 	"hash"
@@ -253,15 +254,35 @@ func (key *BLS12377Key) GeneratePrivateKeyFromHex(hex string) error {
 	if err != nil {
 		return fmt.Errorf("unable to convert hex to bytes: %w", err)
 	}
-
-	_, err = key.privateKey.SetBytes(hexBytes)
-	if err != nil {
-		return fmt.Errorf("unable to set private key, %w", err)
+	if len(hexBytes) != sizePrivateKey {
+		return fmt.Errorf("expected %d bytes, got %d", sizePrivateKey, len(hexBytes))
 	}
-	// The public half always comes from the private one. Keeping a public key
-	// that was loaded earlier would leave the two halves naming different
-	// points, which signs under one key and publishes another.
-	key.publicKey = key.privateKey.PublicKey
+
+	// The scalar has to be a member of the group before it is multiplied in:
+	// zero gives the point at infinity, and a value at or above the order is
+	// reduced by the multiplication, which would leave the stored scalar
+	// naming a different point than the public half published beside it.
+	scalar := new(big.Int).SetBytes(hexBytes[sizePublicKey:sizePrivateKey])
+	if scalar.Sign() == 0 || scalar.Cmp(order) >= 0 {
+		return fmt.Errorf("private key is not in the bls12377 group")
+	}
+
+	// The public half is recomputed from the scalar instead of being taken
+	// from the bytes in front of it. SetBytes copies that leading half out of
+	// the blob it is given, so a spliced blob would otherwise load as a key
+	// whose halves describe different keys.
+	_, _, g1, _ := bls12377.Generators()
+
+	privateKey := new(BLS12377PrivateKey)
+	scalar.FillBytes(privateKey.scalar[:sizeFr])
+	privateKey.PublicKey.A.ScalarMultiplication(&g1, scalar)
+
+	if !bytes.Equal(privateKey.PublicKey.Bytes(), hexBytes[:sizePublicKey]) {
+		return fmt.Errorf("bls12377 private key does not carry its own public half")
+	}
+
+	key.privateKey = *privateKey
+	key.publicKey = privateKey.PublicKey
 
 	return nil
 }

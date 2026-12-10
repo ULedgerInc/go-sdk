@@ -1,6 +1,7 @@
 package crypto
 
 import (
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"math/big"
@@ -278,6 +279,66 @@ func TestSecpPrivateKeyFromHexRejectsScalarOutOfRange(t *testing.T) {
 			key := newDomainTestKey(t, KeyTypeSecp256k1)
 			if err := key.GeneratePrivateKeyFromHex(privateKeyHex); err == nil {
 				t.Fatalf("accepted a %s private key", name)
+			}
+		})
+	}
+}
+
+// TestPrivateKeyFromHexRejectsForeignPublicHalf pins the half of the invariant
+// that a self-consistent private key cannot reach. ed25519 stores its public
+// key after the seed and bls12377 stores its own in front of the scalar, and
+// both backends used to publish whatever sat in those bytes, so a spliced blob
+// loaded as a key that signs under one key and publishes another. secp256k1
+// encodes the scalar alone and mldsa87 recomputes its public half, so neither
+// has a public half in the blob to splice.
+func TestPrivateKeyFromHexRejectsForeignPublicHalf(t *testing.T) {
+	source := deriveDomainTestKeys(t, "domain-seed-a")
+	other := deriveDomainTestKeys(t, "domain-seed-b")
+
+	cases := []struct {
+		keyType KeyType
+		// splice builds a private key blob holding another key's public half.
+		splice func(mine, theirs []byte) []byte
+	}{
+		{KeyTypeED25519, func(mine, theirs []byte) []byte {
+			spliced := make([]byte, len(mine))
+			copy(spliced, mine)
+			copy(spliced[ed25519.SeedSize:], theirs[ed25519.SeedSize:])
+			return spliced
+		}},
+		{KeyTypeBLS12377, func(mine, theirs []byte) []byte {
+			spliced := make([]byte, len(mine))
+			copy(spliced, theirs)
+			copy(spliced[sizePublicKey:], mine[sizePublicKey:])
+			return spliced
+		}},
+	}
+
+	for _, c := range cases {
+		t.Run(c.keyType.String(), func(t *testing.T) {
+			mine, err := HexToBytes(source[c.keyType].GetPrivateKeyHex())
+			if err != nil {
+				t.Fatalf("decoding the private key: %v", err)
+			}
+			theirs, err := HexToBytes(other[c.keyType].GetPrivateKeyHex())
+			if err != nil {
+				t.Fatalf("decoding the other private key: %v", err)
+			}
+
+			key := newDomainTestKey(t, c.keyType)
+			if err := key.GeneratePrivateKeyFromHex(BytesToHex(c.splice(mine, theirs))); err == nil {
+				t.Fatalf("accepted a private key carrying another key's public half, publishing %s",
+					key.GetPublicKeyHex(true))
+			}
+
+			// The unspliced blob must still load, so the check is not simply
+			// refusing everything.
+			sound := newDomainTestKey(t, c.keyType)
+			if err := sound.GeneratePrivateKeyFromHex(BytesToHex(mine)); err != nil {
+				t.Fatalf("rejected a sound private key: %v", err)
+			}
+			if got, want := sound.GetPublicKeyHex(true), source[c.keyType].GetPublicKeyHex(true); got != want {
+				t.Fatalf("published %s, want %s", got, want)
 			}
 		})
 	}

@@ -123,21 +123,25 @@ func (key *MLDSA87Key) GeneratePrivateKeyFromHex(hex string) error {
 		return fmt.Errorf("private key is already set")
 	}
 
-	key.privateKey = &mldsa87.PrivateKey{}
-
 	privKeyBytes, err := HexToBytes(hex)
 	if err != nil {
 		return fmt.Errorf("unable to convert hex to bytes, %w", err)
 	}
 
-	err = key.privateKey.UnmarshalBinary(privKeyBytes)
-	if err != nil {
+	// Both halves are committed only once the load has succeeded. Assigning
+	// the private key first left a failed load holding an all-zero key, which
+	// passes the nil guard in sign, beside whatever public key was already
+	// there, and the guard above then made the key permanently unloadable.
+	privateKey := &mldsa87.PrivateKey{}
+	if err := privateKey.UnmarshalBinary(privKeyBytes); err != nil {
 		return fmt.Errorf("unable to unmarshal private key, %w", err)
 	}
-	// The public half always comes from the private one. Keeping a public key
-	// that was loaded earlier would leave the two halves naming different
-	// points, which signs under one key and publishes another.
-	key.publicKey = key.privateKey.Public().(*mldsa87.PublicKey)
+
+	// The public half always comes from the private one, which recomputes it.
+	// Keeping a public key that was loaded earlier would leave the two halves
+	// describing different keys, signing under one and publishing the other.
+	key.privateKey = privateKey
+	key.publicKey = privateKey.Public().(*mldsa87.PublicKey)
 	return nil
 }
 
