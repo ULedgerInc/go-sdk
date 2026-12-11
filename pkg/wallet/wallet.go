@@ -47,8 +47,6 @@ const (
 )
 
 // Signed and verified on load to prove the stored key halves belong together
-const keyPairCheckMessage = "ul-wallet-key-pair-check"
-
 var (
 	ErrNoKeyMaterial    = errors.New("wallet file has neither a public key nor a mnemonic")
 	ErrMissingPublicKey = errors.New("wallet file has a private key but no public key")
@@ -168,25 +166,23 @@ func keyFromHex(wd WalletData) (crypto.ULKey, error) {
 		return nil, fmt.Errorf("failed to generate private key from hex: %w", err)
 	}
 
-	if err := checkKeyPair(key); err != nil {
+	if err := checkKeyPair(key, wd.PublicKeyHex); err != nil {
 		return nil, err
 	}
 
 	return key, nil
 }
 
-// Checks that a key pair is valid by signing and verifying a known message.
+// Checks that the public key supplied beside a private key is the one that
+// private key carries. Loading a private key derives its own public half, so
+// signing and verifying with the result can no longer tell a mismatched pair
+// apart: it would be checking the key against itself. The two have to be
+// compared directly.
 //
 // Returns:
-// - error if the key can not sign or verify the message, indicating a mismatch between the public and private keys.
-func checkKeyPair(key crypto.ULKey) error {
-	sig, err := key.SignData([]byte(keyPairCheckMessage))
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrKeyPairMismatch, err)
-	}
-
-	ok, err := key.VerifySignature([]byte(keyPairCheckMessage), sig)
-	if err != nil || !ok {
+// - error if the supplied public key is not the private key's own.
+func checkKeyPair(key crypto.ULKey, publicKeyHex string) error {
+	if !strings.EqualFold(key.GetPublicKeyHex(false), publicKeyHex) {
 		return ErrKeyPairMismatch
 	}
 
@@ -206,6 +202,10 @@ func GetWalletFromHex(publicKeyHex, privateKeyHex string, keyType crypto.KeyType
 	}
 	err = key.GeneratePrivateKeyFromHex(privateKeyHex)
 	if err != nil {
+		return UL_Wallet{}, err
+	}
+
+	if err := checkKeyPair(key, publicKeyHex); err != nil {
 		return UL_Wallet{}, err
 	}
 

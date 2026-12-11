@@ -8,6 +8,7 @@ import (
 	"github.com/consensys/gnark-crypto/ecc/secp256k1"
 	"github.com/consensys/gnark-crypto/ecc/secp256k1/ecdsa"
 	"github.com/consensys/gnark-crypto/ecc/secp256k1/fp"
+	"github.com/consensys/gnark-crypto/ecc/secp256k1/fr"
 )
 
 type Secp256k1Key struct {
@@ -124,9 +125,27 @@ func (key *Secp256k1Key) GeneratePrivateKeyFromHex(hex string) error {
 	if len(hexBytes) != 32 {
 		return fmt.Errorf("expected 32 bytes, got %d", len(hexBytes))
 	}
-	// Get the public key bytes
+
+	// The scalar has to be a member of the group before it is multiplied in:
+	// zero gives the point at infinity, and a value at or above the order is
+	// reduced by the multiplication, which would leave the stored scalar
+	// naming a different point than the public half published beside it.
+	scalar := new(big.Int).SetBytes(hexBytes)
+	if scalar.Sign() == 0 || scalar.Cmp(fr.Modulus()) >= 0 {
+		return fmt.Errorf("private key is not in the secp256k1 group")
+	}
+
+	// The public half is recomputed from the scalar rather than read off the
+	// key, because a key loaded from its private half alone has no public half
+	// to read: that dereferenced nil on a freshly constructed key, and on a key
+	// that had already loaded an unrelated public key it built a pair whose
+	// halves disagree.
+	_, generator := secp256k1.Generators()
+	point := new(secp256k1.G1Affine).ScalarMultiplication(&generator, scalar)
+	publicKey := ecdsa.PublicKey{A: *point}
+
 	publicKeyBytes := make([]byte, 96)
-	copy(publicKeyBytes[0:64], key.publicKey.Bytes())
+	copy(publicKeyBytes[0:64], publicKey.Bytes())
 	// Append the private key bytes
 	copy(publicKeyBytes[64:], hexBytes)
 	key.privateKey = new(ecdsa.PrivateKey)
