@@ -260,6 +260,39 @@ func TestPrivateKeyFromHexIgnoresLoadedPublicKey(t *testing.T) {
 	}
 }
 
+// TestMlDSA87PrivateKeyFromHexRefusesUnsignableBlob pins the section tr
+// cannot reach: t0, the blob's tail, which signing consumes and nothing in the
+// public key describes. A blob with a corrupt t0 must be refused at load
+// rather than occupy the key and fail every signature afterwards.
+func TestMlDSA87PrivateKeyFromHexRefusesUnsignableBlob(t *testing.T) {
+	soundHex := deriveDomainTestKeys(t, "domain-seed-a")[KeyTypeMlDSA87].GetPrivateKeyHex()
+	sound, err := HexToBytes(soundHex)
+	if err != nil {
+		t.Fatalf("HexToBytes: %v", err)
+	}
+
+	// t0 is the last 3328 bytes of the blob: 13 bits for each of 256
+	// coefficients in each of the 8 polynomials.
+	const t0Size = 13 * 256 * 8 / 8
+	corrupt := make([]byte, len(sound))
+	copy(corrupt, sound)
+	for i := len(corrupt) - t0Size; i < len(corrupt); i++ {
+		corrupt[i] = 0
+	}
+
+	key := newDomainTestKey(t, KeyTypeMlDSA87)
+	if err := key.GeneratePrivateKeyFromHex(BytesToHex(corrupt)); err == nil {
+		t.Fatalf("accepted a blob with a zeroed t0, publishing %s", key.GetPublicKeyHex(true))
+	}
+
+	if err := key.GeneratePrivateKeyFromHex(soundHex); err != nil {
+		t.Fatalf("rejected a sound private key: %v", err)
+	}
+	if _, err := key.SignWithContext(DomainTransaction, []byte("tx digest")); err != nil {
+		t.Fatalf("a sound key cannot sign: %v", err)
+	}
+}
+
 // TestSecpPrivateKeyFromHexRejectsScalarOutOfRange pins the range the loader
 // needs now that it multiplies the generator by the value it is given. Zero
 // gives the point at infinity, and a value at or above the group order is

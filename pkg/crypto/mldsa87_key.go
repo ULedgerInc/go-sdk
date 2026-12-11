@@ -17,6 +17,12 @@ const (
 	mldsa87TrSize   = 64
 )
 
+// mldsa87LoadProbe is the message the loader signs to prove a blob can sign
+// at all. It is a fixed internal string rather than caller data, so the
+// signature it produces cannot stand in for a transaction or a credential,
+// and it never leaves the loader.
+var mldsa87LoadProbe = []byte("ul/mldsa87-load-probe")
+
 type MLDSA87Key struct {
 	privateKey *mldsa87.PrivateKey
 	publicKey  *mldsa87.PublicKey
@@ -174,6 +180,24 @@ func (key *MLDSA87Key) GeneratePrivateKeyFromHex(hex string) error {
 	shake.Read(expected)
 	if !bytes.Equal(expected, privKeyBytes[mldsa87TrOffset:mldsa87TrOffset+mldsa87TrSize]) {
 		return fmt.Errorf("mldsa87 private key does not carry its own public half")
+	}
+
+	// tr says nothing about t0, the tail of the blob, which Unpack also reads
+	// verbatim and which signing consumes to build the hint. Nothing in the
+	// packed public key can say what t0 had to be, so the only way to tell a
+	// sound tail from a corrupt one is to use it: a blob whose t0 is wrong
+	// loads clean, publishes the right public key, and then fails every
+	// signature it produces against its own public half. Refusing here keeps
+	// such a blob from occupying the key, which the guard above would then
+	// refuse to load a sound one over. The probe is signed deterministically
+	// so a load never depends on an entropy source and a given blob always
+	// decides the same way.
+	probe := make([]byte, mldsa87.SignatureSize)
+	if err := mldsa87.SignTo(privateKey, mldsa87LoadProbe, nil, false, probe); err != nil {
+		return fmt.Errorf("unable to sign the load probe, %w", err)
+	}
+	if !mldsa87.Verify(publicKey, mldsa87LoadProbe, nil, probe) {
+		return fmt.Errorf("mldsa87 private key cannot sign for its own public half")
 	}
 
 	key.privateKey = privateKey
