@@ -18,7 +18,10 @@ const (
 	Entropy224 Entropy = 224
 	Entropy256 Entropy = 256
 
-	// Default entropy size (128 bits = 12 words)
+	// Default entropy size (256 bits = 24 words). The keys derived from the
+	// seed are sized for it: ML-DSA-87 is a category 5 parameter set, and a
+	// key reached through fewer bits than that is searchable for less work
+	// than the key itself.
 	DefaultEntropy = Entropy256
 )
 
