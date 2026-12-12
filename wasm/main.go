@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"syscall/js"
 	"time"
 
@@ -16,6 +17,9 @@ import (
 )
 
 // WalletResult represents the JSON result for wallet operations
+//
+// PrivateKeyHex is returned because this module keeps no state: the JavaScript side holds the key and
+// passes it back on every signing call. walletFromHex leaves it out because its caller supplied it.
 type WalletResult struct {
 	Address       string                              `json:"address"`
 	Enabled       bool                                `json:"enabled"`
@@ -29,60 +33,44 @@ type WalletResult struct {
 
 // SignatureResult represents a signature response
 type SignatureResult struct {
-	Signature    string `json:"signature"`
 	SignatureHex string `json:"signatureHex"`
 	MessageHash  string `json:"messageHash"`
 }
 
-// Helper function to convert KeyType string to crypto.KeyType
+// sdkVersion is stamped by wasm/build.sh with -ldflags "-X main.sdkVersion=...".
+var sdkVersion = "dev"
+
+// parseKeyType refuses an unrecognised key type instead of defaulting, so a caller asking for
+// mldsa87 with a typo or different casing never ends up signing with secp256k1 unawares.
 func parseKeyType(keyTypeStr string) (crypto.KeyType, error) {
-	switch keyTypeStr {
-	case "secp256k1":
+	switch strings.ToLower(keyTypeStr) {
+	case crypto.KeyTypeSecp256k1.String():
 		return crypto.KeyTypeSecp256k1, nil
-	case "mldsa87":
+	case crypto.KeyTypeMlDSA87.String():
 		return crypto.KeyTypeMlDSA87, nil
-	case "ed25519":
+	case crypto.KeyTypeED25519.String():
 		return crypto.KeyTypeED25519, nil
-	case "bls12377":
+	case crypto.KeyTypeBLS12377.String():
 		return crypto.KeyTypeBLS12377, nil
 	default:
-		return crypto.KeyTypeSecp256k1, nil
+		return crypto.DEFAULT_KEY_TYPE, fmt.Errorf("unsupported key type %q", keyTypeStr)
 	}
 }
 
-// Helper function to convert crypto.KeyType to string
-func keyTypeToString(kt crypto.KeyType) string {
-	switch kt {
-	case crypto.KeyTypeSecp256k1:
-		return "secp256k1"
-	case crypto.KeyTypeMlDSA87:
-		return "mldsa87"
-	case crypto.KeyTypeED25519:
-		return "ed25519"
-	case crypto.KeyTypeBLS12377:
-		return "bls12377"
-	default:
-		return "unknown"
-	}
-}
-
-// Helper to create a JS promise-like response
+// createResult wraps a response for JavaScript. The data makes a JSON round trip because js.ValueOf
+// accepts only maps, slices and primitives; a failure there is reported, not returned as empty data.
 func createResult(data interface{}, err error) js.Value {
-	result := make(map[string]interface{})
-	if err != nil {
-		result["success"] = false
-		result["error"] = err.Error()
-		result["data"] = nil
-	} else {
-		result["success"] = true
-		result["error"] = nil
-		// Convert data to JSON and back to ensure it's JS-compatible
-		jsonBytes, _ := json.Marshal(data)
-		var jsonData interface{}
-		json.Unmarshal(jsonBytes, &jsonData)
-		result["data"] = jsonData
+	var jsonData interface{}
+	if err == nil {
+		var jsonBytes []byte
+		if jsonBytes, err = json.Marshal(data); err == nil {
+			err = json.Unmarshal(jsonBytes, &jsonData)
+		}
 	}
-	return js.ValueOf(result)
+	if err != nil {
+		return js.ValueOf(map[string]interface{}{"success": false, "error": err.Error(), "data": nil})
+	}
+	return js.ValueOf(map[string]interface{}{"success": true, "error": nil, "data": jsonData})
 }
 
 // ==================== Wallet Functions ====================
@@ -128,7 +116,7 @@ func generateWallet(this js.Value, args []js.Value) interface{} {
 		Parent:        w.Parent,
 		AuthGroups:    w.AuthGroups,
 		Mnemonic:      mnemonic,
-		KeyType:       keyTypeToString(keyType),
+		KeyType:       keyType.String(),
 		PublicKeyHex:  w.GetKey().GetPublicKeyHex(false),
 		PrivateKeyHex: w.GetKey().GetPrivateKeyHex(),
 	}
@@ -170,7 +158,7 @@ func walletFromMnemonic(this js.Value, args []js.Value) interface{} {
 		Parent:        w.Parent,
 		AuthGroups:    w.AuthGroups,
 		Mnemonic:      mnemonic,
-		KeyType:       keyTypeToString(keyType),
+		KeyType:       keyType.String(),
 		PublicKeyHex:  w.GetKey().GetPublicKeyHex(false),
 		PrivateKeyHex: w.GetKey().GetPrivateKeyHex(),
 	}
@@ -208,7 +196,7 @@ func walletFromHex(this js.Value, args []js.Value) interface{} {
 		Enabled:      w.Enabled,
 		Parent:       w.Parent,
 		AuthGroups:   w.AuthGroups,
-		KeyType:      keyTypeToString(keyType),
+		KeyType:      keyType.String(),
 		PublicKeyHex: w.GetKey().GetPublicKeyHex(false),
 	}
 
@@ -239,7 +227,7 @@ func walletFromJson(this js.Value, args []js.Value) interface{} {
 		Enabled:       w.Enabled,
 		Parent:        w.Parent,
 		AuthGroups:    w.AuthGroups,
-		KeyType:       keyTypeToString(w.GetKey().GetType()),
+		KeyType:       w.GetKey().GetType().String(),
 		PublicKeyHex:  w.GetKey().GetPublicKeyHex(false),
 		PrivateKeyHex: w.GetKey().GetPrivateKeyHex(),
 	}
@@ -461,7 +449,7 @@ func parseAddress(this js.Value, args []js.Value) interface{} {
 func getSDKInfo(this js.Value, args []js.Value) interface{} {
 	return createResult(map[string]interface{}{
 		"name":              "ULedger Go SDK",
-		"version":           "2.0.0",
+		"version":           sdkVersion,
 		"runtime":           "wasm",
 		"supportedKeyTypes": []string{"secp256k1", "ed25519", "mldsa87", "bls12377"},
 	}, nil)
@@ -494,6 +482,9 @@ type SignedTransactionResult struct {
 
 // signTransactionInput signs a transaction input with the proper commitment hashing
 // Args: transactionInputJson (string), walletJson (string), password (string)
+//
+// The signed sender timestamp comes from this machine's clock, and the node rejects one more than
+// 60 s old or 30 s ahead, so a badly skewed browser clock gets transactions rejected at submission.
 func signTransactionInput(this js.Value, args []js.Value) interface{} {
 	if len(args) < 2 {
 		return createResult(nil, fmt.Errorf("transactionInputJson and walletJson are required"))
@@ -517,6 +508,12 @@ func signTransactionInput(this js.Value, args []js.Value) interface{} {
 	w, err := wallet.FromJson(walletJson, password)
 	if err != nil {
 		return createResult(nil, fmt.Errorf("failed to parse wallet: %w", err))
+	}
+
+	// From is in the signed digest and the node verifies against that wallet, so it must be the signer,
+	// as in UL_TransactionSession.GenerateTransaction. A CREATE_WALLET names its parent, or none for a root.
+	if txInput.PayloadType != transaction.TX_CREATE_WALLET.String() {
+		txInput.From = w.Address
 	}
 
 	// Build the transaction input for signing
@@ -549,7 +546,7 @@ func signTransactionInput(this js.Value, args []js.Value) interface{} {
 		Suggestor:       input.Suggestor,
 		SenderSignature: crypto.BytesToHex(signature),
 		SenderTimestamp: formattedTime.Format(time.RFC3339),
-		KeyType:         keyTypeToString(w.GetKey().GetType()),
+		KeyType:         w.GetKey().GetType().String(),
 	}
 
 	return createResult(result, nil)
