@@ -75,6 +75,10 @@ type ULKey interface {
 	// Key management methods
 	GetPublicKeyHex(compressed bool) string
 	GetPrivateKeyHex() string
+	// GeneratePublicKeyFromHex clears the stored public key before it reads the
+	// hex, so a rejected load leaves none and a sound one replaces whatever was
+	// there. Every backend owes this. Signing self-verifies, so a rejected load
+	// leaves a key that holds a private key unable to sign until one loads.
 	GeneratePublicKeyFromHex(compressed bool, hex string) error
 	GeneratePrivateKeyFromHex(hex string) error
 	GenerateKeyFromSeed(seed []byte) error

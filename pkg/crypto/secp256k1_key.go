@@ -69,7 +69,11 @@ func (key *Secp256k1Key) signRaw(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if ok, err := key.verifyRaw(data, signature); err != nil || !ok {
+	ok, err := key.verifyRaw(data, signature)
+	if err != nil {
+		return nil, fmt.Errorf("unable to check the signature, %w", err)
+	}
+	if !ok {
 		return nil, errSignatureSelfCheck
 	}
 	return signature, nil
@@ -158,6 +162,10 @@ func (key *Secp256k1Key) GeneratePrivateKeyFromHex(hex string) error {
 }
 
 func (key *Secp256k1Key) GeneratePublicKeyFromHex(compressed bool, hex string) error {
+	// Cleared before the hex is read so a rejected load holds nothing, and a
+	// sound load replaces whatever was there.
+	key.publicKey = nil
+
 	hexBytes, err := HexToBytes(hex)
 	if err != nil {
 		return fmt.Errorf("unable to convert hex to bytes: %w", err)
