@@ -117,16 +117,15 @@ func TestSignRefusesMismatchedPublicKey(t *testing.T) {
 		t.Run(kt.String(), func(t *testing.T) {
 			// Loading a private key derives its own public half, so the two
 			// can only be made to disagree by replacing the public half
-			// afterwards. ed25519 and mldsa87 refuse that outright; the other
-			// two allow it and then refuse to sign. Either way a key never
-			// signs under halves that name different points.
+			// afterwards. Every backend allows that and then refuses to sign,
+			// so a key never signs under halves that name different points.
 			key := newDomainTestKey(t, kt)
 			if err := key.GeneratePrivateKeyFromHex(keysA[kt].GetPrivateKeyHex()); err != nil {
 				t.Fatalf("GeneratePrivateKeyFromHex: %v", err)
 			}
 
 			if err := key.GeneratePublicKeyFromHex(true, keysB[kt].GetPublicKeyHex(true)); err != nil {
-				return
+				t.Fatalf("GeneratePublicKeyFromHex: %v", err)
 			}
 			if sig, err := key.SignData(msg); !errors.Is(err, errSignatureSelfCheck) {
 				t.Fatalf("SignData = (%x, %v), want the self-check error", sig, err)

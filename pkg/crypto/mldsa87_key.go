@@ -75,7 +75,11 @@ func (key *MLDSA87Key) sign(data, ctx []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("unable to sign data, %w", err)
 	}
-	if ok, err := key.verify(data, ctx, sig); err != nil || !ok {
+	ok, err := key.verify(data, ctx, sig)
+	if err != nil {
+		return nil, fmt.Errorf("unable to check the signature, %w", err)
+	}
+	if !ok {
 		return nil, errSignatureSelfCheck
 	}
 	return sig, nil
@@ -116,21 +120,25 @@ func (key *MLDSA87Key) GetType() KeyType {
 }
 
 func (key *MLDSA87Key) GeneratePublicKeyFromHex(compressed bool, hex string) error {
-	if key.publicKey != nil {
-		return fmt.Errorf("public key is already set")
-	}
-
-	key.publicKey = &mldsa87.PublicKey{}
+	// Cleared before the hex is read so a rejected load holds nothing, and a
+	// sound load replaces whatever was there.
+	key.publicKey = nil
 
 	pubKeyBytes, err := HexToBytes(hex)
 	if err != nil {
 		return fmt.Errorf("unable to convert hex to bytes, %w", err)
 	}
 
-	err = key.publicKey.UnmarshalBinary(pubKeyBytes)
-	if err != nil {
+	// Committed only once it has unmarshalled. Unmarshalling into the field
+	// left a rejected load holding an all-zero key, which passes the nil guard
+	// in verify and then panics in the ML-DSA verifier: the zero value carries
+	// a nil tr pointer.
+	publicKey := &mldsa87.PublicKey{}
+	if err := publicKey.UnmarshalBinary(pubKeyBytes); err != nil {
 		return fmt.Errorf("unable to unmarshal public key, %w", err)
 	}
+
+	key.publicKey = publicKey
 	return nil
 }
 

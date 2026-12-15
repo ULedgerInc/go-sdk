@@ -34,7 +34,11 @@ func (key *ED25519Key) SignData(data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("private key is not set")
 	}
 	signature := ed25519.Sign(key.privateKey, data)
-	if ok, err := key.VerifySignature(data, signature); err != nil || !ok {
+	ok, err := key.VerifySignature(data, signature)
+	if err != nil {
+		return nil, fmt.Errorf("unable to check the signature, %w", err)
+	}
+	if !ok {
 		return nil, errSignatureSelfCheck
 	}
 	return signature, nil
@@ -58,7 +62,11 @@ func (key *ED25519Key) SignWithContext(domain SigningDomain, data []byte) ([]byt
 	if err != nil {
 		return nil, fmt.Errorf("unable to sign data, %w", err)
 	}
-	if ok, err := key.VerifyWithContext(domain, data, signature); err != nil || !ok {
+	ok, err := key.VerifyWithContext(domain, data, signature)
+	if err != nil {
+		return nil, fmt.Errorf("unable to check the signature, %w", err)
+	}
+	if !ok {
 		return nil, errSignatureSelfCheck
 	}
 	return signature, nil
@@ -103,9 +111,9 @@ func (key *ED25519Key) GetType() KeyType {
 }
 
 func (key *ED25519Key) GeneratePublicKeyFromHex(compressed bool, hex string) error {
-	if key.publicKey != nil {
-		return fmt.Errorf("public key is already set")
-	}
+	// Cleared before the hex is read so a rejected load holds nothing, and a
+	// sound load replaces whatever was there.
+	key.publicKey = nil
 
 	publicKey, err := HexToBytes(hex)
 	if err != nil {

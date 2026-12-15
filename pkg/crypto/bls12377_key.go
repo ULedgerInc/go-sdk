@@ -160,7 +160,11 @@ func (key *BLS12377Key) signRaw(message []byte) ([]byte, error) {
 	}
 
 	signature := sig.Bytes()
-	if ok, err := key.verifyRaw(message, signature); err != nil || !ok {
+	ok, err := key.verifyRaw(message, signature)
+	if err != nil {
+		return nil, fmt.Errorf("unable to check the signature, %w", err)
+	}
+	if !ok {
 		return nil, errSignatureSelfCheck
 	}
 	return signature, nil
@@ -239,12 +243,35 @@ func (key *BLS12377Key) GetPrivateKeyHex() string {
 }
 
 func (key *BLS12377Key) GeneratePublicKeyFromHex(compressed bool, hex string) error {
+	// Cleared before the hex is read so a rejected load holds nothing, and a
+	// sound load replaces whatever was there.
+	key.publicKey = BLS12377PublicKey{}
+
 	hexBytes, err := HexToBytes(hex)
 	if err != nil {
 		return fmt.Errorf("unable to convert hex to bytes: %w", err)
 	}
 
-	key.publicKey.SetBytes(hexBytes)
+	// SetBytes reports both a decode failure and a short read. Discarding them
+	// left a malformed key loading clean, and the signature it could never
+	// verify was then reported as an invalid signature.
+	var publicKey BLS12377PublicKey
+	n, err := publicKey.SetBytes(hexBytes)
+	if err != nil {
+		return fmt.Errorf("invalid bls12377 public key: %w", err)
+	}
+	if n != len(hexBytes) {
+		return fmt.Errorf("invalid bls12377 public key length %d", len(hexBytes))
+	}
+	// A public key is g1^k with a non-zero scalar, so it is never the point at
+	// infinity. That encoding decodes cleanly, and every other reader of the
+	// key treats infinity as unset, so a load of it would report success and
+	// leave nothing behind.
+	if publicKey.A.IsInfinity() {
+		return fmt.Errorf("bls12377 public key is the point at infinity")
+	}
+
+	key.publicKey = publicKey
 
 	return nil
 }
