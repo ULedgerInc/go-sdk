@@ -14,7 +14,7 @@ import (
 func main() {
 	nodeEndpoint := os.Args[1] // "https://node.testnet.uledger.com"
 	blockchainId := os.Args[2] // "Testnet"
-	operation := os.Args[3]    // "create", "transfer", "approve", "mint", "burn", "transfer_approval"
+	operation := os.Args[3]    // "create", "transfer", "set_approval_for_all", "mint", "burn", "transfer_approval"
 	tokenAddress := ""         // "0x1234567890123456789012345678901234567890"
 
 	privateKeyHex := "46871FC92D83F41BEC1BE9C820BEBAF1DF906CDA4E11A5E66784B09C3C6B1F76"
@@ -99,26 +99,26 @@ func main() {
 		input.Payload = string(payloadBytes)
 		input.PayloadType = transaction.BURN_TOKEN.String()
 
-	case "approve":
+	case "set_approval_for_all":
 		tokenAddress = os.Args[4]
-		payloadBytes, err := approveERC1155Token(tokenAddress, destinationWallet.Address, amount)
+		payloadBytes, err := setApprovalForAllERC1155Token(tokenAddress, destinationWallet.Address)
 		if err != nil {
-			fmt.Printf("approveERC1155Token() error = %v", err)
+			fmt.Printf("setApprovalForAllERC1155Token() error = %v", err)
 			return
 		}
 		input.Payload = string(payloadBytes)
-		input.PayloadType = transaction.APPROVE_TOKEN.String()
+		input.PayloadType = transaction.SET_APPROVAL_FOR_ALL.String()
 
 	case "transfer_approval":
 		// Transfer on behalf of another wallet or account
 		tokenAddress = os.Args[4]
-		transferAmount := uint64(3000)
+		transferAmount := uint64(10)
 		// The two wallets are:
-		sourceWallet = secondWallet // The first transaction with the allowance is coming from the first wallet
+		sourceWallet = secondWallet // The operator the first wallet approved with set_approval_for_all
 		destinationWallet = firstWallet
 		// Not the destination or the source wallet
 		thirdWalletAddress := "0aa5890b691d2676627874ec20f57882c735e07c86efe64ebab86c46cf9dc53f"
-		// It will transfer the tokens from the destination wallet to the third wallet using the allowance from the source wallet
+		// The operator moves the first wallet's tokens to the third wallet
 		payloadBytes, err := transferApprovalERC1155Token(tokenAddress, thirdWalletAddress, destinationWallet.Address, transferAmount)
 		if err != nil {
 			fmt.Printf("transferApprovalERC1155Token() error = %v", err)
@@ -148,8 +148,8 @@ func main() {
 		fmt.Printf("Transfer ERC1155 Token Created for ERC1155 Token with transaction id: %s \n %+v\n", transaction.TransactionId, transaction)
 	case "burn":
 		fmt.Printf("Burn ERC1155 Token Created for ERC1155 Token with transaction id: %s \n %+v\n", transaction.TransactionId, transaction)
-	case "approve":
-		fmt.Printf("Approve ERC1155 Token Created for ERC1155 Token with transaction id: %s \n %+v\n", transaction.TransactionId, transaction)
+	case "set_approval_for_all":
+		fmt.Printf("Set Approval For All Created for ERC1155 Token with transaction id: %s \n %+v\n", transaction.TransactionId, transaction)
 	case "transfer_approval":
 		fmt.Printf("Transfer Approval ERC1155 Token Created for ERC1155 Token with transaction id: %s \n %+v\n", transaction.TransactionId, transaction)
 	case "mint":
@@ -212,11 +212,13 @@ func burnERC1155Token(tokenAddress string, amount uint64) ([]byte, error) {
 	return payloadBytes, nil
 }
 
-func approveERC1155Token(tokenAddress string, to string, amount uint64) ([]byte, error) {
-	payloadBytes, err := json.Marshal(transaction.ApproveTokenPayload{
+// setApprovalForAllERC1155Token makes the operator able to move every token id the signer holds in
+// the collection. ERC-1155 has no per-id allowance: the node rejects APPROVE_TOKEN for it.
+func setApprovalForAllERC1155Token(tokenAddress string, operator string) ([]byte, error) {
+	payloadBytes, err := json.Marshal(transaction.SetApprovalForAllPayload{
 		TokenAddress: tokenAddress,
-		Spender:      to,
-		Amount:       amount,
+		Operator:     operator,
+		Approved:     true,
 	})
 	if err != nil {
 		return nil, err
@@ -228,6 +230,7 @@ func transferApprovalERC1155Token(tokenAddress string, to string, from string, a
 	payloadBytes, err := json.Marshal(transaction.TransferTokenPayload{
 		TokenAddress: tokenAddress,
 		To:           to,
+		TokenId:      1,
 		Amount:       amount,
 		From:         from,
 	})
