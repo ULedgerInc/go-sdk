@@ -38,7 +38,7 @@ func main() {
 	sourceWallet := firstWallet
 	destinationWallet := secondWallet
 
-	amount := uint64(5000)
+	amount := uint64(10)
 
 	input := transaction.ULTransactionInput{
 		From:         sourceWallet.Address,
@@ -204,6 +204,7 @@ func transferERC1155Token(tokenAddress string, to string) ([]byte, error) {
 func burnERC1155Token(tokenAddress string, amount uint64) ([]byte, error) {
 	payloadBytes, err := json.Marshal(transaction.BurnTokenPayload{
 		TokenAddress: tokenAddress,
+		TokenId:      1,
 		Amount:       amount,
 	})
 	if err != nil {
