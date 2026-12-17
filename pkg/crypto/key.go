@@ -53,6 +53,22 @@ func KnownKeyTypeNames() string {
 	return strings.Join(names, ", ")
 }
 
+// legacyKeyTypeNames maps the numbers key types were written as before
+// KeyTypeUnset took the zero slot. It names them in the error below and
+// nowhere else: a number stays refused, and a reader editing an old file knows
+// which algorithm it meant.
+var legacyKeyTypeNames = map[int]string{0: "secp256k1", 1: "mldsa87", 2: "ed25519", 3: "bls12377"}
+
+func numericKeyTypeError(value float64) error {
+	number := int(value)
+	if name, found := legacyKeyTypeNames[number]; found && float64(number) == value {
+		return fmt.Errorf("a key type must be a name, got the number %v, which named %s before; write one of %s",
+			value, name, KnownKeyTypeNames())
+	}
+
+	return fmt.Errorf("a key type must be a name, got the number %v; write one of %s", value, KnownKeyTypeNames())
+}
+
 func (k KeyType) String() string {
 	switch k {
 	case KeyTypeBLS12377:
@@ -119,7 +135,7 @@ func (k *KeyType) UnmarshalJSON(b []byte) error {
 		*k = keyType
 		return nil
 	case float64:
-		return fmt.Errorf("a key type must be a name, got the number %v; write one of %s", value, KnownKeyTypeNames())
+		return numericKeyTypeError(value)
 	default:
 		return fmt.Errorf("invalid key type, got: %T", value)
 	}
