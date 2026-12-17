@@ -2,6 +2,7 @@ package crypto
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -75,6 +76,42 @@ func TestUnmarshalKeyTypeRejectsTheNumericForm(t *testing.T) {
 		var got KeyType
 		if err := json.Unmarshal([]byte(encoded), &got); err == nil {
 			t.Errorf("unmarshalling %s gave %d, want an error", encoded, got)
+		}
+	}
+}
+
+func TestUnmarshalKeyTypeNamesWhatANumberMeant(t *testing.T) {
+	// The message carries the old meaning, so a reader editing an old file knows
+	// which algorithm it held. The refusal above passes with or without that, so
+	// the naming needs its own case to stay.
+	for encoded, want := range map[string]string{
+		`0`: "which named secp256k1 before",
+		`1`: "which named mldsa87 before",
+		`2`: "which named ed25519 before",
+		`3`: "which named bls12377 before",
+	} {
+		var got KeyType
+		err := json.Unmarshal([]byte(encoded), &got)
+		if err == nil {
+			t.Errorf("unmarshalling %s gave %d, want an error", encoded, got)
+			continue
+		}
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("unmarshalling %s: error %q, want it to carry %q", encoded, err, want)
+		}
+	}
+
+	// A number the old numbering never used, and one that is not whole, have no
+	// old name to give.
+	for _, encoded := range []string{`4`, `-1`, `2.5`} {
+		var got KeyType
+		err := json.Unmarshal([]byte(encoded), &got)
+		if err == nil {
+			t.Errorf("unmarshalling %s gave %d, want an error", encoded, got)
+			continue
+		}
+		if strings.Contains(err.Error(), "which named") {
+			t.Errorf("unmarshalling %s: error %q names an old key type", encoded, err)
 		}
 	}
 }
