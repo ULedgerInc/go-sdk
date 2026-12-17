@@ -22,8 +22,9 @@ const (
 	KeyTypeBLS12377
 )
 
-// DEFAULT_KEY_TYPE is the key type a client signs with when it picks none. A
-// name outside the enum parses to KeyTypeUnset, and the caller errors.
+// DEFAULT_KEY_TYPE is secp256k1, a starting value for a caller that wants one.
+// Parsing reaches for it nowhere: a name outside the enum gives KeyTypeUnset,
+// and the caller decides what to do with that.
 const DEFAULT_KEY_TYPE = KeyTypeSecp256k1
 
 // knownKeyTypes holds the enum once, so the membership test and the name list
@@ -34,12 +35,6 @@ var knownKeyTypes = []KeyType{KeyTypeSecp256k1, KeyTypeMlDSA87, KeyTypeED25519, 
 // value, or one outside the enum, fails it.
 func (k KeyType) IsKnown() bool {
 	return slices.Contains(knownKeyTypes, k)
-}
-
-// KnownKeyTypeList returns the key types a chain may run, for a caller that
-// needs them one by one.
-func KnownKeyTypeList() []KeyType {
-	return slices.Clone(knownKeyTypes)
 }
 
 // KnownKeyTypeNames lists the key types a chain may run, for the messages that
