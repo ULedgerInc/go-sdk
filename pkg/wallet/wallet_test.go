@@ -52,7 +52,7 @@ func TestGetWalletFromPrivateKey(t *testing.T) {
 func TestGetAddressFromWallet(t *testing.T) {
 	privateKeyHex := "63f6062f2034bcbcc08bae2eaabee8dd780d352cd76c595dce3a631ce8877934"
 	publicKeyHex := "04f2f0fd15ba3a7f4ba62cd705c4df8094917e7e85cab345beaf0b378f84a3422ced9a9cf925c05ded76c63ab677207287a5b64b2fb683803abef934259fa37c5d"
-	wallet, err := GetWalletFromHex(publicKeyHex, privateKeyHex, 0)
+	wallet, err := GetWalletFromHex(publicKeyHex, privateKeyHex, crypto.KeyTypeSecp256k1)
 	if err != nil {
 		t.Errorf("GetWalletFromPrivateKey() error = %v", err)
 	}

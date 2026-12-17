@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"syscall/js"
 	"time"
 
@@ -43,18 +42,12 @@ var sdkVersion = "dev"
 // parseKeyType refuses an unrecognised key type instead of defaulting, so a caller asking for
 // mldsa87 with a typo or different casing never ends up signing with secp256k1 unawares.
 func parseKeyType(keyTypeStr string) (crypto.KeyType, error) {
-	switch strings.ToLower(keyTypeStr) {
-	case crypto.KeyTypeSecp256k1.String():
-		return crypto.KeyTypeSecp256k1, nil
-	case crypto.KeyTypeMlDSA87.String():
-		return crypto.KeyTypeMlDSA87, nil
-	case crypto.KeyTypeED25519.String():
-		return crypto.KeyTypeED25519, nil
-	case crypto.KeyTypeBLS12377.String():
-		return crypto.KeyTypeBLS12377, nil
-	default:
-		return crypto.DEFAULT_KEY_TYPE, fmt.Errorf("unsupported key type %q", keyTypeStr)
+	keyType := crypto.ParseCryptoKeyType(keyTypeStr)
+	if !keyType.IsKnown() {
+		return crypto.KeyTypeUnset, fmt.Errorf("unsupported key type %q, want one of %s", keyTypeStr, crypto.KnownKeyTypeNames())
 	}
+
+	return keyType, nil
 }
 
 // createResult wraps a response for JavaScript. The data makes a JSON round trip because js.ValueOf
