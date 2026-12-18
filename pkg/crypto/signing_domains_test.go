@@ -11,7 +11,7 @@ import (
 	"github.com/consensys/gnark-crypto/ecc/secp256k1/fr"
 )
 
-var domainTestKeyTypes = []KeyType{KeyTypeSecp256k1, KeyTypeMlDSA87, KeyTypeED25519, KeyTypeBLS12377}
+var domainTestKeyTypes = []KeyType{KeyTypeSecp256k1, KeyTypeMlDSA87, KeyTypeED25519}
 
 func newDomainTestKey(t *testing.T, kt KeyType) ULKey {
 	t.Helper()
@@ -198,7 +198,7 @@ func TestRawSignatureCannotPoseAsDomainSignature(t *testing.T) {
 			key := keys[kt]
 			rawSig, err := key.SignData(tagged)
 			switch kt {
-			case KeyTypeSecp256k1, KeyTypeBLS12377:
+			case KeyTypeSecp256k1:
 				if !errors.Is(err, errDomainTaggedRawMessage) {
 					t.Fatalf("SignData(tagged) = (%x, %v), want the tagged-input error", rawSig, err)
 				}
@@ -317,14 +317,13 @@ func TestSecpPrivateKeyFromHexRejectsScalarOutOfRange(t *testing.T) {
 }
 
 // TestPrivateKeyFromHexRefusesSplicedBlob pins the half of the invariant that
-// a self-consistent private key cannot reach. Three of the four encodings
+// a self-consistent private key cannot reach. Two of the three encodings
 // carry a field that is read verbatim rather than derived: ed25519 stores its
-// public key after the seed, bls12377 stores its own in front of the scalar,
-// and an ML-DSA blob carries tr, the hash of its public key, which signing
-// binds. Splicing another key's copy of that field in is the only way to tell
-// a backend that derives from one that copies, because a sound blob always
-// agrees with itself. secp256k1 encodes the scalar alone and has nothing to
-// splice.
+// public key after the seed, and an ML-DSA blob carries tr, the hash of its
+// public key, which signing binds. Splicing another key's copy of that field in
+// is the only way to tell a backend that derives from one that copies, because
+// a sound blob always agrees with itself. secp256k1 encodes the scalar alone
+// and has nothing to splice.
 //
 // Every backend refuses such a blob at load, so the key never holds it. A
 // backend that merely noticed later would be worse than it sounds: the bad
@@ -345,12 +344,6 @@ func TestPrivateKeyFromHexRefusesSplicedBlob(t *testing.T) {
 			spliced := make([]byte, len(mine))
 			copy(spliced, mine)
 			copy(spliced[ed25519.SeedSize:], theirs[ed25519.SeedSize:])
-			return spliced
-		}},
-		{KeyTypeBLS12377, "public key", func(mine, theirs []byte) []byte {
-			spliced := make([]byte, len(mine))
-			copy(spliced, theirs)
-			copy(spliced[sizePublicKey:], mine[sizePublicKey:])
 			return spliced
 		}},
 		// tr sits at bytes 64..128 of an ML-DSA blob, after rho and key.

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"syscall/js"
 	"time"
 
@@ -444,7 +445,7 @@ func getSDKInfo(this js.Value, args []js.Value) interface{} {
 		"name":              "ULedger Go SDK",
 		"version":           sdkVersion,
 		"runtime":           "wasm",
-		"supportedKeyTypes": []string{"secp256k1", "ed25519", "mldsa87", "bls12377"},
+		"supportedKeyTypes": strings.Split(crypto.KnownKeyTypeNames(), ", "),
 	}, nil)
 }
 

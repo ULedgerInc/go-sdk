@@ -34,8 +34,6 @@ func AlgForKeyType(kt crypto.KeyType) (string, error) {
 		return AlgEdDSA, nil
 	case crypto.KeyTypeMlDSA87:
 		return AlgMLDSA87, nil
-	case crypto.KeyTypeBLS12377:
-		return "", fmt.Errorf("no JOSE algorithm for bls12377 chains")
 	default:
 		return "", fmt.Errorf("unsupported key type %d", kt)
 	}

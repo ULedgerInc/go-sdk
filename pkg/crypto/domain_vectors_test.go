@@ -69,15 +69,6 @@ var domainVectors = []domainVector{
 		messageHex:   "554C656467657220646F6D61696E20766563746F723A2065643235353139",
 		signatureHex: "275E1E7D948FEEACD0455E46C187767C70041185DE7A8608DAE568880ADB97101640D521A62913A6BF5A3FA4B812CA7C5214AF66DAD8347A0045E6DC52A9FE0A",
 	},
-	{
-		keyType:      KeyTypeBLS12377,
-		seedHex:      "94246472727458608333626653580897",
-		saltHex:      "72411910594019876242606594587104",
-		publicKeyHex: "A16A9E545887C618E8439F8C1CF9FA74C9F570228F9E38F547C7D77439A091B75C96CFBF1E65A27DA8A26ED2288E668E",
-		domain:       DomainCheckpointReceipt,
-		messageHex:   "554C656467657220646F6D61696E20766563746F723A20626C733132333737",
-		signatureHex: "A0E7A346A755DC0210782E5E93BF42CE32EC7233E696034CF1F5C76CFF33BD0C42054BAE4302435F87652F276F0FB951009B25CDC78CE8F53802A324A689C5F22AAC680629A6293F3DAF9E4BEFCFF8500D65C0AC0F486FF9DCC9F2921B7F5FB6",
-	},
 }
 
 type domainVectorKey interface {
@@ -97,8 +88,6 @@ func newDomainVectorKey(t *testing.T, keyType KeyType) domainVectorKey {
 		return NewMLDSA87Key(sha256.New())
 	case KeyTypeED25519:
 		return NewED25519Key(sha256.New())
-	case KeyTypeBLS12377:
-		return NewBLS12377Key(sha256.New())
 	}
 	t.Fatalf("unknown key type %d", keyType)
 	return nil
@@ -186,7 +175,7 @@ func TestDomainVectors(t *testing.T) {
 			if got := seeded.GetPublicKeyHex(true); got != v.publicKeyHex {
 				t.Fatalf("seed and salt derive public key %s, want %s", got, v.publicKeyHex)
 			}
-			if v.keyType == KeyTypeED25519 || v.keyType == KeyTypeBLS12377 {
+			if v.keyType == KeyTypeED25519 {
 				again, err := seeded.SignWithContext(v.domain, msg)
 				if err != nil {
 					t.Fatalf("SignWithContext: %v", err)

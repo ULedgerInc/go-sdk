@@ -19,7 +19,6 @@ const (
 	KeyTypeSecp256k1
 	KeyTypeMlDSA87
 	KeyTypeED25519
-	KeyTypeBLS12377
 )
 
 // DEFAULT_KEY_TYPE is secp256k1, a starting value for a caller that wants one.
@@ -29,7 +28,7 @@ const DEFAULT_KEY_TYPE = KeyTypeSecp256k1
 
 // knownKeyTypes holds the enum once, so the membership test and the name list
 // all read the same list.
-var knownKeyTypes = []KeyType{KeyTypeSecp256k1, KeyTypeMlDSA87, KeyTypeED25519, KeyTypeBLS12377}
+var knownKeyTypes = []KeyType{KeyTypeSecp256k1, KeyTypeMlDSA87, KeyTypeED25519}
 
 // IsKnown reports whether k names a key type this build supports. An unset
 // value, or one outside the enum, fails it.
@@ -66,8 +65,6 @@ func numericKeyTypeError(value float64) error {
 
 func (k KeyType) String() string {
 	switch k {
-	case KeyTypeBLS12377:
-		return "bls12377"
 	case KeyTypeED25519:
 		return "ed25519"
 	case KeyTypeMlDSA87:
@@ -86,8 +83,6 @@ func (k KeyType) String() string {
 // secp256k1 and signed with it.
 func ParseCryptoKeyType(key string) KeyType {
 	switch strings.ToLower(key) {
-	case KeyTypeBLS12377.String():
-		return KeyTypeBLS12377
 	case KeyTypeED25519.String():
 		return KeyTypeED25519
 	case KeyTypeMlDSA87.String():
@@ -125,7 +120,7 @@ func (k *KeyType) UnmarshalJSON(b []byte) error {
 		}
 		keyType := ParseCryptoKeyType(value)
 		if keyType == KeyTypeUnset {
-			return fmt.Errorf("invalid key type %q", value)
+			return fmt.Errorf("invalid key type %q; write one of %s", value, KnownKeyTypeNames())
 		}
 		*k = keyType
 		return nil
@@ -166,8 +161,6 @@ func GetKeyByType(keyType KeyType, hasher hash.Hash) (ULKey, error) {
 		return NewMLDSA87Key(hasher), nil
 	case KeyTypeED25519:
 		return NewED25519Key(hasher), nil
-	case KeyTypeBLS12377:
-		return NewBLS12377Key(hasher), nil
 	default:
 		return nil, fmt.Errorf("invalid key type: %d", keyType)
 	}

@@ -38,11 +38,9 @@ var thresholdKeyVectors = []struct {
 	{"block", seedVectorBlock, KeyTypeSecp256k1, "4f2a2def0da0d41f221edbd63aa65d33437e9ad2daf7f93255b07d783e4db8d7"},
 	{"block", seedVectorBlock, KeyTypeMlDSA87, "839f142867d0fb6d2dc6202a788b00f16ecf1375077535692982a780fd589a16"},
 	{"block", seedVectorBlock, KeyTypeED25519, "1ef84c055a87974c9d0c4ee4ca038d6729874a5cbe55640ae244a6d25d32cfa3"},
-	{"block", seedVectorBlock, KeyTypeBLS12377, "3098a4b9297fcf1d776a22c1bb2297f0e9241b16bf3a68d449d68874f1873f8f"},
 	{"long", seedVectorLong, KeyTypeSecp256k1, "8845b6aa853df76c492674bd6a7b5ba7e51ce974f8f2fc8c4a3138fe71313776"},
 	{"long", seedVectorLong, KeyTypeMlDSA87, "aead075a39799bc94a67a5b89a5416462d0fa468503bcb9425bfb8e73e546f3f"},
 	{"long", seedVectorLong, KeyTypeED25519, "4c04923e23f78a550d49d6e20de5ea4269c7e6c2bda5bf85ddb3627d28cd7779"},
-	{"long", seedVectorLong, KeyTypeBLS12377, "b1b17a9e7816fa4f8e44d737dce97be092b9fbd160e049caab65835ff02d1eff"},
 }
 
 func seedVectorKey(t *testing.T, keyType KeyType, seed string) ULKey {
@@ -95,7 +93,7 @@ func TestDeriveKeysKeepsLongSeedEntropy(t *testing.T) {
 	}
 	collapsed := sha1.Sum([]byte(long))
 
-	for _, keyType := range []KeyType{KeyTypeSecp256k1, KeyTypeMlDSA87, KeyTypeED25519, KeyTypeBLS12377} {
+	for _, keyType := range []KeyType{KeyTypeSecp256k1, KeyTypeMlDSA87, KeyTypeED25519} {
 		t.Run(keyType.String(), func(t *testing.T) {
 			fromSeed := seedVectorKey(t, keyType, long)
 			fromDigest := seedVectorKey(t, keyType, string(collapsed[:]))

@@ -2,7 +2,6 @@ package crypto
 
 import (
 	"errors"
-	"strings"
 	"testing"
 )
 
@@ -12,7 +11,7 @@ import (
 // validation scratch pool, and the backends used to disagree: a rejected load
 // dropped the key on one and kept the previous wallet's on the others.
 func TestPublicKeyLoadContract(t *testing.T) {
-	keyTypes := []KeyType{KeyTypeSecp256k1, KeyTypeED25519, KeyTypeMlDSA87, KeyTypeBLS12377}
+	keyTypes := []KeyType{KeyTypeSecp256k1, KeyTypeED25519, KeyTypeMlDSA87}
 
 	for _, keyType := range keyTypes {
 		t.Run(keyType.String(), func(t *testing.T) {
@@ -39,7 +38,7 @@ func TestPublicKeyLoadContract(t *testing.T) {
 				t.Fatal("verified the first wallet after loading the second")
 			}
 
-			for _, rejected := range rejectedPublicKeys(keyType) {
+			for _, rejected := range rejectedPublicKeys() {
 				if err := verifier.GeneratePublicKeyFromHex(false, hexA); err != nil {
 					t.Fatalf("rejected a sound public key: %v", err)
 				}
@@ -69,14 +68,9 @@ func TestPublicKeyLoadContract(t *testing.T) {
 
 // rejectedPublicKeys returns hex no backend may accept: the wrong length, and
 // a string that is not hex at all, which pins that the key is cleared before
-// the decode is attempted. gnark decodes the compressed point at infinity
-// cleanly, so bls12377 has to turn it away by value.
-func rejectedPublicKeys(keyType KeyType) []string {
-	rejected := []string{"deadbeef", "zz"}
-	if keyType == KeyTypeBLS12377 {
-		rejected = append(rejected, "c0"+strings.Repeat("0", 94))
-	}
-	return rejected
+// the decode is attempted.
+func rejectedPublicKeys() []string {
+	return []string{"deadbeef", "zz"}
 }
 
 func loadContractWallet(t *testing.T, keyType KeyType, seed string) (ULKey, string, []byte, []byte) {

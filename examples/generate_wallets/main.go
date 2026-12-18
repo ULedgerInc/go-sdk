@@ -21,8 +21,6 @@ func getKeyType(keyTypeStr string) (crypto.KeyType, error) {
 		return crypto.KeyTypeMlDSA87, nil
 	case "ed25519":
 		return crypto.KeyTypeED25519, nil
-	case "bls12377":
-		return crypto.KeyTypeBLS12377, nil
 	default:
 		return 0, fmt.Errorf("invalid key type: %s", keyTypeStr)
 	}
@@ -80,7 +78,7 @@ func main() {
 			&cli.StringFlag{
 				Name:        "keyType",
 				Aliases:     []string{"k"},
-				Usage:       "Key type (secp256k1, mldsa87, ed25519, bls12377)",
+				Usage:       "Key type (secp256k1, mldsa87, ed25519)",
 				Value:       "secp256k1",
 				DefaultText: "secp256k1",
 				Action: func(ctx context.Context, cmd *cli.Command, str string) error {

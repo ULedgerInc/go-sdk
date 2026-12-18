@@ -52,8 +52,13 @@ func TestAlgForKeyType(t *testing.T) {
 			t.Errorf("AlgForKeyType(%v) = %q, %v; want %q", kt, got, err, want)
 		}
 	}
-	if _, err := AlgForKeyType(crypto.KeyTypeBLS12377); err == nil {
-		t.Error("bls12377 must be refused")
+	// Every key type the SDK supports has a JOSE algorithm, so the refusal is
+	// left to an unset key type, which a record carrying none decodes to, and to
+	// a value outside the enum. Unset is the one real data produces.
+	for name, kt := range map[string]crypto.KeyType{"unset": crypto.KeyTypeUnset, "outside the enum": crypto.KeyType(99)} {
+		if _, err := AlgForKeyType(kt); err == nil {
+			t.Errorf("a key type %s must be refused", name)
+		}
 	}
 }
 
