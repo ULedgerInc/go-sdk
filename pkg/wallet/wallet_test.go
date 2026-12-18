@@ -67,7 +67,7 @@ func TestGetAddressFromWallet(t *testing.T) {
 	}
 }
 
-var signingKeyTypes = []crypto.KeyType{crypto.KeyTypeSecp256k1, crypto.KeyTypeMlDSA87, crypto.KeyTypeED25519, crypto.KeyTypeBLS12377}
+var signingKeyTypes = []crypto.KeyType{crypto.KeyTypeSecp256k1, crypto.KeyTypeMlDSA87, crypto.KeyTypeED25519}
 
 func TestEveryWalletConstructionSignsUnderDomains(t *testing.T) {
 	msg := []byte("tx digest")

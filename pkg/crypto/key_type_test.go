@@ -128,3 +128,23 @@ func TestUnmarshalKeyTypeRoundTripsUnset(t *testing.T) {
 		}
 	}
 }
+
+// TestBLS12377IsRetired pins the retirement. bls12377 has no JOSE algorithm, so a chain
+// running it could never issue a credential, and the node has dropped it. A config naming
+// it must fail at load. The old parser read a name outside the enum as secp256k1.
+func TestBLS12377IsRetired(t *testing.T) {
+	if got := ParseCryptoKeyType("bls12377"); got != KeyTypeUnset {
+		t.Fatalf("ParseCryptoKeyType(%q) = %d, want KeyTypeUnset", "bls12377", got)
+	}
+
+	for _, keyType := range knownKeyTypes {
+		if keyType.String() == "bls12377" {
+			t.Fatalf("knownKeyTypes still offers bls12377")
+		}
+	}
+
+	var decoded KeyType
+	if err := json.Unmarshal([]byte(`"bls12377"`), &decoded); err == nil {
+		t.Fatalf("unmarshalling %q succeeded as %d, want an error", "bls12377", decoded)
+	}
+}

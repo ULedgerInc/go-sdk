@@ -18,7 +18,6 @@ func TestParseKeyType(t *testing.T) {
 		"secp256k1": crypto.KeyTypeSecp256k1,
 		"MLDSA87":   crypto.KeyTypeMlDSA87,
 		"Ed25519":   crypto.KeyTypeED25519,
-		"bls12377":  crypto.KeyTypeBLS12377,
 	} {
 		got, err := parseKeyType(in)
 		if err != nil || got != want {

@@ -31,9 +31,9 @@ var (
 	errDomainTaggedRawMessage = errors.New("raw message must not begin with the " + domainSeparationTag + " tag")
 )
 
-// The secp256k1 and bls12377 backends separate domains only by this prefix, so
-// their raw paths must never sign or accept tagged input: otherwise a raw
-// signature over attacker-chosen bytes would verify as a domain signature.
+// The secp256k1 backend separates domains only by this prefix, so its raw path
+// must never sign or accept tagged input: otherwise a raw signature over
+// attacker-chosen bytes would verify as a domain signature.
 func rejectDomainTagged(data []byte) error {
 	if bytes.HasPrefix(data, []byte(domainSeparationTag)) {
 		return errDomainTaggedRawMessage
