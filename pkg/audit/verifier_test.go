@@ -54,9 +54,16 @@ func signedBlockWith(t *testing.T, encodeHex func([]byte) string, sign func(key 
 		t.Fatalf("sign: %v", err)
 	}
 	block.NodeSignature = encodeHex(sig)
-	block.InstanceId = block.BlockchainId + key.GetPublicKeyHex(true)
+	publicKey := key.GetPublicKeyHex(true)
+	fingerprint, err := crypto.KeyFingerprint(publicKey)
+	if err != nil {
+		t.Fatalf("fingerprint: %v", err)
+	}
+	// The fingerprint keeps its canonical spelling whatever case the other hex
+	// fields take: a council seats one spelling of an identity.
+	block.InstanceId = block.BlockchainId + fingerprint
 
-	pkg, err := transaction.AssembleTxInclusionPackage(block, nil, "bb")
+	pkg, err := transaction.AssembleTxInclusionPackage(block, nil, "bb", publicKey)
 	if err != nil {
 		t.Fatalf("assemble: %v", err)
 	}
@@ -108,9 +115,40 @@ func TestVerifyTxInclusionProof_WrongSigner(t *testing.T) {
 	if err := other.GenerateKeyFromSeed(seed); err != nil {
 		t.Fatalf("key: %v", err)
 	}
-	pkg.Block.InstanceId = pkg.Block.BlockchainId + other.GetPublicKeyHex(true)
+	otherKey := other.GetPublicKeyHex(true)
+	otherPrint, err := crypto.KeyFingerprint(otherKey)
+	if err != nil {
+		t.Fatalf("fingerprint: %v", err)
+	}
+	pkg.Block.InstanceId = pkg.Block.BlockchainId + otherPrint
+	pkg.SignerPublicKey = otherKey
 	if err := VerifyTxInclusionProof(pkg, "bb", kt, "chain-1"); err == nil {
 		t.Fatal("expected signature failure when the block's declared signer key does not match who signed it")
+	}
+}
+
+// The package carries the signer key, so it has to be bound to the block rather
+// than believed. A key swapped for one the block never named is refused before
+// any signature is checked.
+func TestVerifyTxInclusionProof_SignerKeyNotMatchingFingerprintRejected(t *testing.T) {
+	pkg, kt := signedBlock(t)
+	other := crypto.NewED25519Key(sha256.New())
+	seed := make([]byte, 32)
+	seed[0] = 7
+	if err := other.GenerateKeyFromSeed(seed); err != nil {
+		t.Fatalf("key: %v", err)
+	}
+	pkg.SignerPublicKey = other.GetPublicKeyHex(true)
+	if err := VerifyTxInclusionProof(pkg, "bb", kt, "chain-1"); err == nil {
+		t.Fatal("expected a refusal when the carried key does not hash to the instance id")
+	}
+}
+
+func TestVerifyTxInclusionProof_MissingSignerKeyRejected(t *testing.T) {
+	pkg, kt := signedBlock(t)
+	pkg.SignerPublicKey = ""
+	if err := VerifyTxInclusionProof(pkg, "bb", kt, "chain-1"); err == nil {
+		t.Fatal("expected a refusal when the package carries no signer key")
 	}
 }
 

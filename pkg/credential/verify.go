@@ -51,9 +51,22 @@ func VerifyCredentialJWT(token string, opts VerifyOptions) (*CredentialPayload, 
 		return nil, err
 	}
 
+	// The block names its signer by fingerprint, so the issuer binding is checked
+	// by hashing the key the credential already carries.
 	if opts.ProofPackage != nil {
 		b := opts.ProofPackage.Block
-		if b == nil || len(b.InstanceId) <= len(b.BlockchainId) || b.InstanceId[len(b.BlockchainId):] != signerKey {
+		if b == nil {
+			return nil, fmt.Errorf("issuer key does not match block signer key")
+		}
+		fingerprint, ok := crypto.SplitInstanceId(b.BlockchainId, b.InstanceId)
+		if !ok {
+			return nil, fmt.Errorf("issuer key does not match block signer key")
+		}
+		issuerFingerprint, err := crypto.KeyFingerprint(signerKey)
+		if err != nil {
+			return nil, fmt.Errorf("issuer key: %w", err)
+		}
+		if issuerFingerprint != fingerprint {
 			return nil, fmt.Errorf("issuer key does not match block signer key")
 		}
 	}

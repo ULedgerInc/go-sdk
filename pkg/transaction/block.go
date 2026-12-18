@@ -198,9 +198,16 @@ type TxInclusionProof struct {
 	Siblings  []MerkleSibling `json:"siblings"`
 }
 
+// SignerPublicKey carries the key that signed the block, because the block's
+// instance id names it by fingerprint only. A verifier holding this package
+// needs no council lookup and no network: it hashes this key, checks the
+// fingerprint matches, and only then trusts it for the node signature. That
+// check is what keeps the package self-proving even though the key travels
+// inside it.
 type TxInclusionProofPackage struct {
-	Proof *TxInclusionProof `json:"proof"`
-	Block *UL_Block         `json:"block"`
+	Proof           *TxInclusionProof `json:"proof"`
+	Block           *UL_Block         `json:"block"`
+	SignerPublicKey string            `json:"signerPublicKey"`
 }
 
 func BuildTxInclusionProof(transactions []*ULTransaction, previousMerkleRoot []byte, crossReferences []BlockCrossReference, txId string) (*TxInclusionProof, error) {
@@ -241,7 +248,7 @@ func BuildTxInclusionProof(transactions []*ULTransaction, previousMerkleRoot []b
 	return &TxInclusionProof{TxId: txId, LeafIndex: index, Siblings: siblings}, nil
 }
 
-func AssembleTxInclusionPackage(block *UL_Block, previousMerkleRoot []byte, txId string) (*TxInclusionProofPackage, error) {
+func AssembleTxInclusionPackage(block *UL_Block, previousMerkleRoot []byte, txId, signerPublicKey string) (*TxInclusionProofPackage, error) {
 	if block == nil {
 		return nil, fmt.Errorf("nil block")
 	}
@@ -249,7 +256,7 @@ func AssembleTxInclusionPackage(block *UL_Block, previousMerkleRoot []byte, txId
 	if err != nil {
 		return nil, err
 	}
-	return &TxInclusionProofPackage{Proof: proof, Block: block}, nil
+	return &TxInclusionProofPackage{Proof: proof, Block: block, SignerPublicKey: signerPublicKey}, nil
 }
 
 // VerifyTxInclusion walks the sibling path from the leaf and checks the result

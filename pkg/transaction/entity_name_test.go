@@ -11,13 +11,13 @@ func TestValidateEntityName(t *testing.T) {
 		{"alice-agent", true},
 		{"a1b2", true},
 		{"abc", true},
-		{"Acme-Org", true},   // capitals normalized to lowercase
+		{"Acme-Org", true},     // capitals normalized to lowercase
 		{"  acme-org  ", true}, // surrounding whitespace trimmed
-		{"Acme Org", false},  // internal space rejected
-		{"ab", false},        // too short (min 3)
-		{"-acme", false},     // cannot start with hyphen
-		{"acme-", false},     // cannot end with hyphen
-		{"acme_org", false},  // underscore not allowed
+		{"Acme Org", false},    // internal space rejected
+		{"ab", false},          // too short (min 3)
+		{"-acme", false},       // cannot start with hyphen
+		{"acme-", false},       // cannot end with hyphen
+		{"acme_org", false},    // underscore not allowed
 		{"", false},
 	}
 	for _, c := range cases {
