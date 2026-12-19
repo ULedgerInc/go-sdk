@@ -63,7 +63,13 @@ func VerifyCredentialJWT(token string, opts VerifyOptions) (*CredentialPayload, 
 	// turn every unpinned call into one that accepts any token carrying its
 	// own key, which is a forgery an attacker mints for themselves.
 	signerKey := opts.SignerPublicKeyHex
-	if signerKey == "" && opts.KeySource == KeySourceHeader && header.Jwk != nil {
+	if signerKey == "" && opts.KeySource == KeySourceHeader {
+		// Say which of the two things went wrong. A token minted before the
+		// header carried a key has no jwk at all, and telling that caller to
+		// opt in names a step they already took.
+		if header.Jwk == nil {
+			return nil, fmt.Errorf("this token carries no jwk to take a signer key from: pin SignerPublicKeyHex")
+		}
 		fromHeader, err := header.Jwk.PublicKeyHex()
 		if err != nil {
 			return nil, fmt.Errorf("signer key from the jws header: %w", err)

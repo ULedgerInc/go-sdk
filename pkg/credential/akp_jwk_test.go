@@ -221,3 +221,23 @@ func TestHeaderJwkReadsAnEd25519Key(t *testing.T) {
 		t.Error("a secp256k1 jwk holds coordinates this SDK has no decoder for")
 	}
 }
+
+// TestVerifySaysWhichStepIsMissing keeps the refusal honest when a caller has
+// already opted in. A token minted before the header carried a key has no jwk
+// at all, and telling that caller to opt in names a step they took.
+func TestVerifySaysWhichStepIsMissing(t *testing.T) {
+	key := seededKey(t, crypto.KeyTypeED25519)
+	bare := buildToken(t, key, AlgEdDSA, TypVCJWT, map[string]string{"iss": "did:ulnet:chain-1"})
+	_, err := VerifyCredentialJWT(bare, VerifyOptions{
+		KeyType: crypto.KeyTypeED25519, KeySource: KeySourceHeader, Now: fixedNow,
+	})
+	if err == nil {
+		t.Fatal("a token with no jwk and no pinned key must fail")
+	}
+	if !strings.Contains(err.Error(), "carries no jwk") {
+		t.Errorf("the refusal must name the missing jwk, got: %v", err)
+	}
+	if strings.Contains(err.Error(), "set KeySource") {
+		t.Errorf("the refusal must stop telling an opted-in caller to opt in: %v", err)
+	}
+}

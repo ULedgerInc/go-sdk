@@ -18,16 +18,16 @@ const (
 	TypVCJWT   = "vc+jwt"
 )
 
-// HeaderJwk carries the "jwk" JWS header parameter, which holds one of two
-// shapes under a single field name: a curve key with coordinates, or an AKP
-// key whose algorithm fixes its parameters. It keeps them as separate types
-// and picks between them on "kty" when reading, so each key decodes as the
-// shape its own kty names.
 const (
 	okpKty     = "OKP"
 	ed25519Crv = "Ed25519"
 )
 
+// HeaderJwk carries the "jwk" JWS header parameter, which holds one of two
+// shapes under a single field name: a curve key with coordinates, or an AKP
+// key whose algorithm fixes its parameters. It keeps them as separate types
+// and picks between them on "kty" when reading, so each key decodes as the
+// shape its own kty names.
 type HeaderJwk struct {
 	Curve *transaction.PublicKeyJwk
 	Akp   *AkpJwk
