@@ -1,11 +1,3 @@
-//go:build go1.27
-
-// This file needs crypto/mldsa, new in Go 1.27, so a build tag keeps the
-// module's floor where it was: go-jose itself builds on Go 1.24, and this SDK
-// is public, so its floor is every consumer's floor. The tag means an older
-// toolchain skips these cases in silence, so run the suite on Go 1.27 or
-// later for the conformance they pin.
-
 package credential
 
 import (

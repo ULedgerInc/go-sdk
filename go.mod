@@ -1,6 +1,6 @@
 module github.com/ULedgerInc/go-sdk
 
-go 1.24.1
+go 1.27.0
 
 require (
 	github.com/cloudflare/circl v1.6.0
