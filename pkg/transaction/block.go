@@ -25,8 +25,10 @@ func (system BlockProofSystem) Normalize() BlockProofSystem {
 // a served tx-inclusion proof offline: BlockHash feeds GetHashData, MerkleRoot
 // feeds the tx-merkle-tree leaves.
 type BlockCrossReference struct {
-	BlockHash  string `json:"blockHash"`
-	MerkleRoot string `json:"merkleRoot"`
+	BlockchainId string `json:"blockchainId"`
+	BlockHash    string `json:"blockHash"`
+	Height       uint64 `json:"height"`
+	MerkleRoot   string `json:"merkleRoot"`
 }
 
 // BlockCheckpoint is a block's checkpoint header.
@@ -48,19 +50,22 @@ type UL_Block struct {
 	// the algorithm it and NodeSignature use. Both travel with the block so a
 	// reader verifies it with no council to ask and no key type supplied by the
 	// caller, which is what lets a departed member's blocks still verify.
-	SignerPublicKey string                `json:"signerPublicKey"`
-	SignerKeyType   crypto.KeyType        `json:"signerKeyType"`
-	Hash            string                `json:"blockHash"`
-	Version         string                `json:"version"`
-	NodeVersion     string                `json:"nodeVersion"`
-	Height          uint64                `json:"height"`
-	HashingStrategy string                `json:"hashingStrategy"`
-	Transactions    []*ULTransaction      `json:"transactions"`
-	MerkleRoot      string                `json:"merkleRoot"`
-	ProofMerkleRoot string                `json:"proofMerkleRoot"`
-	ProofSystem     BlockProofSystem      `json:"proofSystem,omitempty"`
-	CrossReferences []BlockCrossReference `json:"crossReferences"`
-	Checkpoint      *BlockCheckpoint      `json:"checkpoint,omitempty"`
+	SignerPublicKey   string                `json:"signerPublicKey"`
+	SignerKeyType     crypto.KeyType        `json:"signerKeyType"`
+	Hash              string                `json:"blockHash"`
+	Version           string                `json:"version"`
+	NodeVersion       string                `json:"nodeVersion"`
+	Height            uint64                `json:"height"`
+	HashingStrategy   string                `json:"hashingStrategy"`
+	Transactions      []*ULTransaction      `json:"transactions"`
+	MerkleRoot        string                `json:"merkleRoot"`
+	ProofMerkleRoot   string                `json:"proofMerkleRoot"`
+	SignatureRoot     string                `json:"signatureRoot"`
+	StateRoot         string                `json:"stateRoot"`
+	ActiveRulesDigest string                `json:"activeRulesDigest"`
+	ProofSystem       BlockProofSystem      `json:"proofSystem,omitempty"`
+	CrossReferences   []BlockCrossReference `json:"crossReferences"`
+	Checkpoint        *BlockCheckpoint      `json:"checkpoint,omitempty"`
 }
 
 // GetHashData returns the block's canonical hash preimage; the block hash is
@@ -100,7 +105,13 @@ func (b UL_Block) GetHashData() []byte {
 	buf.WriteByte('|')
 
 	for _, crossReference := range b.CrossReferences {
-		buf.WriteString(crossReference.BlockHash)
+		writeField(crossReference.BlockHash)
+		writeField(crossReference.BlockchainId)
+		var rh [8]byte
+		binary.BigEndian.PutUint64(rh[:], crossReference.Height)
+		buf.WriteByte('|')
+		buf.Write(rh[:])
+		writeField(crossReference.MerkleRoot)
 		buf.WriteByte('|')
 	}
 
@@ -112,6 +123,9 @@ func (b UL_Block) GetHashData() []byte {
 		for _, limb := range b.Checkpoint.RootOfRoots {
 			writeField(limb)
 		}
+		var rc [8]byte
+		binary.BigEndian.PutUint64(rc[:], uint64(len(b.Checkpoint.RosterGenesisIds)))
+		buf.Write(rc[:])
 		for _, gid := range b.Checkpoint.RosterGenesisIds {
 			writeField(gid)
 		}
@@ -121,6 +135,23 @@ func (b UL_Block) GetHashData() []byte {
 		buf.WriteString("|proofSystem|")
 		buf.WriteString(string(BlockProofSystemStark))
 	}
+
+	buf.WriteString("|signatureRoot|")
+	writeField(b.SignatureRoot)
+	buf.WriteString("|stateRoot|")
+	writeField(b.StateRoot)
+	buf.WriteString("|activeRules|")
+	writeField(b.ActiveRulesDigest)
+
+	// Bind the signer so a block cannot be re-attributed. Without these three the
+	// identity fields sit outside the hash, and any relayer can swap them for its
+	// own and re-sign, keeping the hash, the proof and the chain linkage intact.
+	// The key type is written as its name: the enum renumbered once already, so a
+	// number would name a different algorithm than it did when it was written.
+	buf.WriteString("|signer|")
+	writeField(b.InstanceId)
+	writeField(b.SignerPublicKey)
+	writeField(b.SignerKeyType.String())
 
 	return buf.Bytes()
 }
