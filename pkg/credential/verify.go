@@ -20,12 +20,13 @@ const (
 	// key in its header fails, because the signature is checked against the
 	// pinned key.
 	KeySourcePinned KeySource = iota
-	// KeySourceHeader falls back to the key the token carries when the caller
-	// pins none. That key is self-asserted: anyone can sign a payload naming
-	// any issuer and publish the key they signed it with, so on its own this
-	// shows only that the token signs itself, and a revocation check made
-	// with it is equally self-asserted. Pass ProofPackage with it, which
-	// binds the key to the block signer of the issuing chain.
+	// KeySourceHeader takes the key the token carries, and requires
+	// ProofPackage with it. That key is self-asserted: anyone can sign a
+	// payload naming any issuer and publish the key they signed it with, so
+	// on its own it shows only that the token signs itself, and a revocation
+	// check made with it is equally self-asserted. ProofPackage is what binds
+	// it to the block signer of the issuing chain, so the two travel
+	// together and an empty ProofPackage is refused.
 	KeySourceHeader
 )
 
@@ -62,6 +63,11 @@ func VerifyCredentialJWT(token string, opts VerifyOptions) (*CredentialPayload, 
 	// Reading the key out of the token is opt-in. Taking it silently would
 	// turn every unpinned call into one that accepts any token carrying its
 	// own key, which is a forgery an attacker mints for themselves.
+	// A key read off the token binds to nothing by itself, so the proof that
+	// ties it to the chain is required beside it.
+	if opts.KeySource == KeySourceHeader && opts.ProofPackage == nil {
+		return nil, fmt.Errorf("KeySourceHeader needs a ProofPackage to bind the token's key to its chain")
+	}
 	signerKey := opts.SignerPublicKeyHex
 	if signerKey == "" && opts.KeySource == KeySourceHeader {
 		// Say which of the two things went wrong. A token minted before the

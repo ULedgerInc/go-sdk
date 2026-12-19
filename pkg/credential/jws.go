@@ -44,12 +44,29 @@ func (h HeaderJwk) MarshalJSON() ([]byte, error) {
 	}
 }
 
+// privateJwkMembers are the JWK parameters that carry secret key material:
+// "d" for a curve key, "priv" for an AKP key and "k" for a symmetric one. A
+// public jwk holds none of them, and a stock JOSE library refuses one that
+// does, so this SDK refuses it too and the two agree on the same bytes.
+var privateJwkMembers = []string{"d", "priv", "k"}
+
 func (h *HeaderJwk) UnmarshalJSON(data []byte) error {
 	var probe struct {
 		Kty string `json:"kty"`
 	}
 	if err := json.Unmarshal(data, &probe); err != nil {
 		return fmt.Errorf("invalid jwk: %w", err)
+	}
+	// Check before decoding, because each shape drops the members it has no
+	// field for, so a private member would vanish silently.
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return fmt.Errorf("invalid jwk: %w", err)
+	}
+	for _, member := range privateJwkMembers {
+		if _, held := members[member]; held {
+			return fmt.Errorf("jwk carries the private member %q", member)
+		}
 	}
 	if probe.Kty == AkpKty {
 		var akp AkpJwk
@@ -68,9 +85,10 @@ func (h *HeaderJwk) UnmarshalJSON(data []byte) error {
 }
 
 // PublicKeyHex returns the signing key the header carries, in hex. An AKP key
-// and an Ed25519 key both hold their key whole. A secp256k1 JWK holds the two
-// coordinates, which this SDK has no decoder for, so that one key type is
-// still pinned by the caller.
+// and an Ed25519 key both hold their key whole, so each is read straight out.
+// A secp256k1 JWK holds the two coordinates, which this SDK could reassemble
+// as an uncompressed point and re-export compressed, and that is left
+// unwritten because a secp256k1 chain pins its key anyway.
 func (h *HeaderJwk) PublicKeyHex() (string, error) {
 	if h.Akp != nil {
 		return h.Akp.PublicKeyHex()

@@ -7,7 +7,22 @@ import (
 	"testing"
 
 	"github.com/ULedgerInc/go-sdk/pkg/crypto"
+	"github.com/ULedgerInc/go-sdk/pkg/transaction"
 )
+
+// boundProof builds the smallest package that binds a signing key to a chain:
+// a block whose instance id is that chain id followed by the key's
+// fingerprint, which is what the issuer cross-check compares.
+func boundProof(t *testing.T, chainId, publicKeyHex string) *transaction.TxInclusionProofPackage {
+	t.Helper()
+	fingerprint, err := crypto.KeyFingerprint(publicKeyHex)
+	if err != nil {
+		t.Fatalf("KeyFingerprint: %v", err)
+	}
+	return &transaction.TxInclusionProofPackage{
+		Block: &transaction.UL_Block{BlockchainId: chainId, InstanceId: chainId + fingerprint},
+	}
+}
 
 // TestAkpJwkRoundTripsAKey pins that a key survives the trip through the AKP
 // shape unchanged, which is what lets a verifier take its key from the token.
@@ -83,6 +98,7 @@ func TestVerifyTakesTheKeyFromTheHeader(t *testing.T) {
 	v := loadVector(t, "mldsa87")
 	cred, err := VerifyCredentialJWT(v.IdentityCredentialJws, VerifyOptions{
 		KeyType: crypto.KeyTypeMlDSA87, KeySource: KeySourceHeader,
+		ProofPackage:  boundProof(t, v.ChainId, v.PublicKeyHex),
 		StatusListJWS: v.StatusListCleanJws, Now: fixedNow,
 	})
 	if err != nil {
@@ -229,7 +245,8 @@ func TestVerifySaysWhichStepIsMissing(t *testing.T) {
 	key := seededKey(t, crypto.KeyTypeED25519)
 	bare := buildToken(t, key, AlgEdDSA, TypVCJWT, map[string]string{"iss": "did:ulnet:chain-1"})
 	_, err := VerifyCredentialJWT(bare, VerifyOptions{
-		KeyType: crypto.KeyTypeED25519, KeySource: KeySourceHeader, Now: fixedNow,
+		KeyType: crypto.KeyTypeED25519, KeySource: KeySourceHeader,
+		ProofPackage: boundProof(t, "chain-1", key.GetPublicKeyHex(true)), Now: fixedNow,
 	})
 	if err == nil {
 		t.Fatal("a token with no jwk and no pinned key must fail")
@@ -239,5 +256,91 @@ func TestVerifySaysWhichStepIsMissing(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "set KeySource") {
 		t.Errorf("the refusal must stop telling an opted-in caller to opt in: %v", err)
+	}
+}
+
+// TestKeySourceHeaderNeedsAProof pins the pairing. A key read off a token
+// binds to nothing by itself, so the combination that would accept a forgery
+// is refused at the door and never reaches a signature check.
+func TestKeySourceHeaderNeedsAProof(t *testing.T) {
+	v := loadVector(t, "mldsa87")
+	_, err := VerifyCredentialJWT(v.IdentityCredentialJws, VerifyOptions{
+		KeyType: crypto.KeyTypeMlDSA87, KeySource: KeySourceHeader, Now: fixedNow,
+	})
+	if err == nil {
+		t.Fatal("KeySourceHeader with no ProofPackage must be refused")
+	}
+	if !strings.Contains(err.Error(), "ProofPackage") {
+		t.Errorf("the refusal must name what is missing, got: %v", err)
+	}
+}
+
+// TestForgedCredentialFailsEveryWay walks the forgery through all three key
+// sources, because the one that reads the key off the token is the one an
+// attacker would aim for.
+func TestForgedCredentialFailsEveryWay(t *testing.T) {
+	v := loadVector(t, "mldsa87")
+	forger := seededKey(t, crypto.KeyTypeMlDSA87)
+	forged := forgeCredential(t, forger)
+
+	for name, opts := range map[string]VerifyOptions{
+		"pinned to the real key": {KeyType: crypto.KeyTypeMlDSA87, SignerPublicKeyHex: v.PublicKeyHex, Now: fixedNow},
+		"nothing pinned":         {KeyType: crypto.KeyTypeMlDSA87, Now: fixedNow},
+		"key read off the token": {KeyType: crypto.KeyTypeMlDSA87, KeySource: KeySourceHeader, Now: fixedNow},
+		"key read off the token, bound to the real chain key": {
+			KeyType: crypto.KeyTypeMlDSA87, KeySource: KeySourceHeader,
+			ProofPackage: boundProof(t, "chain-1", v.PublicKeyHex), Now: fixedNow,
+		},
+	} {
+		if _, err := VerifyCredentialJWT(forged, opts); err == nil {
+			t.Errorf("a forged credential verified with %s", name)
+		}
+	}
+}
+
+// forgeCredential mints a token naming a chain the signer does not run and
+// publishes the key it was signed with, the shape a self-asserted key takes.
+func forgeCredential(t *testing.T, key crypto.ULKey) string {
+	t.Helper()
+	jwk, err := NewAkpJwk(crypto.KeyTypeMlDSA87, key.GetPublicKeyHex(true))
+	if err != nil {
+		t.Fatalf("NewAkpJwk: %v", err)
+	}
+	header, err := json.Marshal(Header{Alg: AlgMLDSA87, Typ: TypVCJWT, Jwk: &HeaderJwk{Akp: jwk}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]any{"iss": "did:ulnet:chain-1", "sub": "did:ulnet:chain-1:aa11", "role": "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload)
+	sig, err := key.SignData([]byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return input + "." + base64.RawURLEncoding.EncodeToString(sig)
+}
+
+// TestHeaderJwkRefusesPrivateMembers pins the agreement with a stock library,
+// which refuses a jwk carrying secret material outright. Each shape drops the
+// members it has no field for, so without this check a private member would
+// pass here and fail there.
+func TestHeaderJwkRefusesPrivateMembers(t *testing.T) {
+	v := loadVector(t, "mldsa87")
+	akp, err := NewAkpJwk(crypto.KeyTypeMlDSA87, v.PublicKeyHex)
+	if err != nil {
+		t.Fatalf("NewAkpJwk: %v", err)
+	}
+	for name, raw := range map[string]string{
+		"AKP with priv": `{"kty":"AKP","alg":"ML-DSA-87","pub":"` + akp.Pub + `","priv":"AAAA"}`,
+		"OKP with d":    `{"kty":"OKP","crv":"Ed25519","x":"AAAA","d":"AAAA"}`,
+		"EC with d":     `{"kty":"EC","crv":"secp256k1","x":"AAAA","y":"AAAA","d":"AAAA"}`,
+		"oct with k":    `{"kty":"oct","k":"AAAA"}`,
+	} {
+		var h HeaderJwk
+		if err := json.Unmarshal([]byte(raw), &h); err == nil {
+			t.Errorf("%s must be refused", name)
+		}
 	}
 }
