@@ -44,11 +44,16 @@ func InstanceId(blockchainId, publicKeyHex string) (string, error) {
 }
 
 // SplitInstanceId returns the fingerprint an instance id carries for the given
-// chain. It reports false when the id does not belong to that chain or carries
-// no fingerprint.
+// chain. It reports false unless the id belongs to that chain and its suffix is
+// exactly one fingerprint long, so an id carrying a whole public key, the format
+// this one replaced, is refused here and never reaches a comparison.
 func SplitInstanceId(blockchainId, instanceId string) (string, bool) {
-	if len(instanceId) <= len(blockchainId) || !strings.HasPrefix(instanceId, blockchainId) {
+	if !strings.HasPrefix(instanceId, blockchainId) {
 		return "", false
 	}
-	return instanceId[len(blockchainId):], true
+	fingerprint := instanceId[len(blockchainId):]
+	if len(fingerprint) != FingerprintLength {
+		return "", false
+	}
+	return fingerprint, true
 }

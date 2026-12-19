@@ -40,21 +40,27 @@ type BlockCheckpoint struct {
 // ProofMerkleRoot/InstanceId/NodeSignature/HashingStrategy needed to verify a
 // served tx-inclusion proof package offline.
 type UL_Block struct {
-	BlockchainId      string                `json:"blockchainId"`
-	PreviousBlockHash string                `json:"previousBlockHash"`
-	NodeSignature     string                `json:"nodeSignature"`
-	InstanceId        string                `json:"instanceId"`
-	Hash              string                `json:"blockHash"`
-	Version           string                `json:"version"`
-	NodeVersion       string                `json:"nodeVersion"`
-	Height            uint64                `json:"height"`
-	HashingStrategy   string                `json:"hashingStrategy"`
-	Transactions      []*ULTransaction      `json:"transactions"`
-	MerkleRoot        string                `json:"merkleRoot"`
-	ProofMerkleRoot   string                `json:"proofMerkleRoot"`
-	ProofSystem       BlockProofSystem      `json:"proofSystem,omitempty"`
-	CrossReferences   []BlockCrossReference `json:"crossReferences"`
-	Checkpoint        *BlockCheckpoint      `json:"checkpoint,omitempty"`
+	BlockchainId      string `json:"blockchainId"`
+	PreviousBlockHash string `json:"previousBlockHash"`
+	NodeSignature     string `json:"nodeSignature"`
+	InstanceId        string `json:"instanceId"`
+	// SignerPublicKey is the key InstanceId fingerprints, and SignerKeyType names
+	// the algorithm it and NodeSignature use. Both travel with the block so a
+	// reader verifies it with no council to ask and no key type supplied by the
+	// caller, which is what lets a departed member's blocks still verify.
+	SignerPublicKey string                `json:"signerPublicKey"`
+	SignerKeyType   crypto.KeyType        `json:"signerKeyType"`
+	Hash            string                `json:"blockHash"`
+	Version         string                `json:"version"`
+	NodeVersion     string                `json:"nodeVersion"`
+	Height          uint64                `json:"height"`
+	HashingStrategy string                `json:"hashingStrategy"`
+	Transactions    []*ULTransaction      `json:"transactions"`
+	MerkleRoot      string                `json:"merkleRoot"`
+	ProofMerkleRoot string                `json:"proofMerkleRoot"`
+	ProofSystem     BlockProofSystem      `json:"proofSystem,omitempty"`
+	CrossReferences []BlockCrossReference `json:"crossReferences"`
+	Checkpoint      *BlockCheckpoint      `json:"checkpoint,omitempty"`
 }
 
 // GetHashData returns the block's canonical hash preimage; the block hash is
@@ -192,22 +198,41 @@ type MerkleSibling struct {
 	IsRightSibling bool   `json:"isRightSibling"`
 }
 
+// SignerKey returns the verifying key this block carries and the algorithm it
+// belongs to, after checking the key hashes to the fingerprint in InstanceId.
+// That check is what lets the key ride along with the block: a substituted key
+// names a signer the block does not hold, and is refused before any signature
+// is verified.
+func (b UL_Block) SignerKey() (string, crypto.KeyType, error) {
+	fingerprint, ok := crypto.SplitInstanceId(b.BlockchainId, b.InstanceId)
+	if !ok {
+		return "", crypto.KeyTypeUnset, fmt.Errorf("block instance id missing signer fingerprint")
+	}
+	if b.SignerPublicKey == "" {
+		return "", crypto.KeyTypeUnset, fmt.Errorf("block carries no signer public key")
+	}
+	if b.SignerKeyType == crypto.KeyTypeUnset {
+		return "", crypto.KeyTypeUnset, fmt.Errorf("block carries no signer key type")
+	}
+	claimed, err := crypto.KeyFingerprint(b.SignerPublicKey)
+	if err != nil {
+		return "", crypto.KeyTypeUnset, fmt.Errorf("block signer public key: %w", err)
+	}
+	if claimed != fingerprint {
+		return "", crypto.KeyTypeUnset, fmt.Errorf("block signer key does not match its instance id")
+	}
+	return b.SignerPublicKey, b.SignerKeyType, nil
+}
+
 type TxInclusionProof struct {
 	TxId      string          `json:"txId"`
 	LeafIndex int             `json:"leafIndex"`
 	Siblings  []MerkleSibling `json:"siblings"`
 }
 
-// SignerPublicKey carries the key that signed the block, because the block's
-// instance id names it by fingerprint only. A verifier holding this package
-// needs no council lookup and no network: it hashes this key, checks the
-// fingerprint matches, and only then trusts it for the node signature. That
-// check is what keeps the package self-proving even though the key travels
-// inside it.
 type TxInclusionProofPackage struct {
-	Proof           *TxInclusionProof `json:"proof"`
-	Block           *UL_Block         `json:"block"`
-	SignerPublicKey string            `json:"signerPublicKey"`
+	Proof *TxInclusionProof `json:"proof"`
+	Block *UL_Block         `json:"block"`
 }
 
 func BuildTxInclusionProof(transactions []*ULTransaction, previousMerkleRoot []byte, crossReferences []BlockCrossReference, txId string) (*TxInclusionProof, error) {
@@ -248,7 +273,7 @@ func BuildTxInclusionProof(transactions []*ULTransaction, previousMerkleRoot []b
 	return &TxInclusionProof{TxId: txId, LeafIndex: index, Siblings: siblings}, nil
 }
 
-func AssembleTxInclusionPackage(block *UL_Block, previousMerkleRoot []byte, txId, signerPublicKey string) (*TxInclusionProofPackage, error) {
+func AssembleTxInclusionPackage(block *UL_Block, previousMerkleRoot []byte, txId string) (*TxInclusionProofPackage, error) {
 	if block == nil {
 		return nil, fmt.Errorf("nil block")
 	}
@@ -256,7 +281,7 @@ func AssembleTxInclusionPackage(block *UL_Block, previousMerkleRoot []byte, txId
 	if err != nil {
 		return nil, err
 	}
-	return &TxInclusionProofPackage{Proof: proof, Block: block, SignerPublicKey: signerPublicKey}, nil
+	return &TxInclusionProofPackage{Proof: proof, Block: block}, nil
 }
 
 // VerifyTxInclusion walks the sibling path from the leaf and checks the result
