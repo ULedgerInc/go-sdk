@@ -42,19 +42,29 @@ func signedBlockWith(t *testing.T, encodeHex func([]byte) string, sign func(key 
 		ProofMerkleRoot: encodeHex(root),
 		MerkleRoot:      encodeHex(crypto.Hash(root, crypto.HASH_SHA3_512)),
 	}
-	block.Hash = encodeHex(crypto.Hash(block.GetHashData(), crypto.HASH_SHA3_512))
-
 	key := crypto.NewED25519Key(sha256.New())
 	seed := make([]byte, 32)
 	if err := key.GenerateKeyFromSeed(seed); err != nil {
 		t.Fatalf("key: %v", err)
 	}
+	publicKey := key.GetPublicKeyHex(true)
+	fingerprint, err := crypto.KeyFingerprint(publicKey)
+	if err != nil {
+		t.Fatalf("fingerprint: %v", err)
+	}
+	// The signer is set before the hash, because the hash binds it. The
+	// fingerprint keeps its canonical spelling whatever case the other hex
+	// fields take: a council seats one spelling of an identity.
+	block.InstanceId = block.BlockchainId + fingerprint
+	block.SignerPublicKey = publicKey
+	block.SignerKeyType = key.GetType()
+	block.Hash = encodeHex(crypto.Hash(block.GetHashData(), crypto.HASH_SHA3_512))
+
 	sig, err := sign(key, block.Hash)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
 	block.NodeSignature = encodeHex(sig)
-	block.InstanceId = block.BlockchainId + key.GetPublicKeyHex(true)
 
 	pkg, err := transaction.AssembleTxInclusionPackage(block, nil, "bb")
 	if err != nil {
@@ -64,15 +74,15 @@ func signedBlockWith(t *testing.T, encodeHex func([]byte) string, sign func(key 
 }
 
 func TestVerifyTxInclusionProof_Valid(t *testing.T) {
-	pkg, kt := signedBlock(t)
-	if err := VerifyTxInclusionProof(pkg, "bb", kt, "chain-1"); err != nil {
+	pkg, _ := signedBlock(t)
+	if err := VerifyTxInclusionProof(pkg, "bb", "chain-1"); err != nil {
 		t.Fatalf("expected valid, got %v", err)
 	}
 }
 
 func TestVerifyTxInclusionProof_UppercaseCasingStillValid(t *testing.T) {
-	pkg, kt := signedBlockWithHexEncoder(t, crypto.BytesToHex)
-	if err := VerifyTxInclusionProof(pkg, "bb", kt, "chain-1"); err != nil {
+	pkg, _ := signedBlockWithHexEncoder(t, crypto.BytesToHex)
+	if err := VerifyTxInclusionProof(pkg, "bb", "chain-1"); err != nil {
 		t.Fatalf("expected uppercase hex fields to still verify, got %v", err)
 	}
 }
@@ -86,59 +96,90 @@ func TestVerifyTxInclusionProof_RejectsSignatureOutsideBlockDomain(t *testing.T)
 			return key.SignWithContext(crypto.DomainVote, []byte(hash))
 		},
 	} {
-		pkg, kt := signedBlockWith(t, hex.EncodeToString, sign)
-		if err := VerifyTxInclusionProof(pkg, "bb", kt, "chain-1"); err == nil {
+		pkg, _ := signedBlockWith(t, hex.EncodeToString, sign)
+		if err := VerifyTxInclusionProof(pkg, "bb", "chain-1"); err == nil {
 			t.Fatalf("%s: block signature outside the block domain was accepted", name)
 		}
 	}
 }
 
 func TestVerifyTxInclusionProof_WrongChain(t *testing.T) {
-	pkg, kt := signedBlock(t)
-	if err := VerifyTxInclusionProof(pkg, "bb", kt, "wrong-chain"); err == nil {
+	pkg, _ := signedBlock(t)
+	if err := VerifyTxInclusionProof(pkg, "bb", "wrong-chain"); err == nil {
 		t.Fatal("expected chain-id mismatch")
 	}
 }
 
 func TestVerifyTxInclusionProof_WrongSigner(t *testing.T) {
-	pkg, kt := signedBlock(t)
+	pkg, _ := signedBlock(t)
 	other := crypto.NewED25519Key(sha256.New())
 	seed := make([]byte, 32)
 	seed[0] = 9
 	if err := other.GenerateKeyFromSeed(seed); err != nil {
 		t.Fatalf("key: %v", err)
 	}
-	pkg.Block.InstanceId = pkg.Block.BlockchainId + other.GetPublicKeyHex(true)
-	if err := VerifyTxInclusionProof(pkg, "bb", kt, "chain-1"); err == nil {
+	otherKey := other.GetPublicKeyHex(true)
+	otherPrint, err := crypto.KeyFingerprint(otherKey)
+	if err != nil {
+		t.Fatalf("fingerprint: %v", err)
+	}
+	pkg.Block.InstanceId = pkg.Block.BlockchainId + otherPrint
+	pkg.Block.SignerPublicKey = otherKey
+	if err := VerifyTxInclusionProof(pkg, "bb", "chain-1"); err == nil {
 		t.Fatal("expected signature failure when the block's declared signer key does not match who signed it")
 	}
 }
 
+// The package carries the signer key, so it has to be bound to the block rather
+// than believed. A key swapped for one the block never named is refused before
+// any signature is checked.
+func TestVerifyTxInclusionProof_SignerKeyNotMatchingFingerprintRejected(t *testing.T) {
+	pkg, _ := signedBlock(t)
+	other := crypto.NewED25519Key(sha256.New())
+	seed := make([]byte, 32)
+	seed[0] = 7
+	if err := other.GenerateKeyFromSeed(seed); err != nil {
+		t.Fatalf("key: %v", err)
+	}
+	pkg.Block.SignerPublicKey = other.GetPublicKeyHex(true)
+	if err := VerifyTxInclusionProof(pkg, "bb", "chain-1"); err == nil {
+		t.Fatal("expected a refusal when the carried key does not hash to the instance id")
+	}
+}
+
+func TestVerifyTxInclusionProof_MissingSignerKeyRejected(t *testing.T) {
+	pkg, _ := signedBlock(t)
+	pkg.Block.SignerPublicKey = ""
+	if err := VerifyTxInclusionProof(pkg, "bb", "chain-1"); err == nil {
+		t.Fatal("expected a refusal when the block carries no signer key")
+	}
+}
+
 func TestVerifyTxInclusionProof_TamperedProof(t *testing.T) {
-	pkg, kt := signedBlock(t)
+	pkg, _ := signedBlock(t)
 	pkg.Proof.Siblings[0].Hash[0] ^= 0xff
-	if err := VerifyTxInclusionProof(pkg, "bb", kt, "chain-1"); err == nil {
+	if err := VerifyTxInclusionProof(pkg, "bb", "chain-1"); err == nil {
 		t.Fatal("expected inclusion failure after tampering the proof")
 	}
 }
 
 func TestVerifyTxInclusionProof_TamperedRoot(t *testing.T) {
-	pkg, kt := signedBlock(t)
+	pkg, _ := signedBlock(t)
 	pkg.Block.MerkleRoot = "deadbeef"
-	if err := VerifyTxInclusionProof(pkg, "bb", kt, "chain-1"); err == nil {
+	if err := VerifyTxInclusionProof(pkg, "bb", "chain-1"); err == nil {
 		t.Fatal("expected failure after tampering the merkle root")
 	}
 }
 
 func TestVerifyTxInclusionProof_WrongTxId(t *testing.T) {
-	pkg, kt := signedBlock(t)
-	if err := VerifyTxInclusionProof(pkg, "aa", kt, "chain-1"); err == nil {
+	pkg, _ := signedBlock(t)
+	if err := VerifyTxInclusionProof(pkg, "aa", "chain-1"); err == nil {
 		t.Fatal("expected tx-id mismatch when asking for a different transaction than the proof covers")
 	}
 }
 
 func TestVerifyTxInclusionProof_JSONRoundTrip(t *testing.T) {
-	pkg, kt := signedBlock(t)
+	pkg, _ := signedBlock(t)
 	data, err := json.Marshal(pkg)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -147,7 +188,7 @@ func TestVerifyTxInclusionProof_JSONRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if err := VerifyTxInclusionProof(&got, "bb", kt, "chain-1"); err != nil {
+	if err := VerifyTxInclusionProof(&got, "bb", "chain-1"); err != nil {
 		t.Fatalf("expected a JSON round-tripped served proof to verify, got %v", err)
 	}
 }

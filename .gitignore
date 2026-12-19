@@ -1,4 +1,5 @@
 *.json
+!pkg/transaction/testdata/n2_corpus.json
 .DS_Store
 testOutput/
 testResults/

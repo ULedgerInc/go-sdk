@@ -25,8 +25,10 @@ func (system BlockProofSystem) Normalize() BlockProofSystem {
 // a served tx-inclusion proof offline: BlockHash feeds GetHashData, MerkleRoot
 // feeds the tx-merkle-tree leaves.
 type BlockCrossReference struct {
-	BlockHash  string `json:"blockHash"`
-	MerkleRoot string `json:"merkleRoot"`
+	BlockchainId string `json:"blockchainId"`
+	BlockHash    string `json:"blockHash"`
+	Height       uint64 `json:"height"`
+	MerkleRoot   string `json:"merkleRoot"`
 }
 
 // BlockCheckpoint is a block's checkpoint header.
@@ -40,10 +42,16 @@ type BlockCheckpoint struct {
 // ProofMerkleRoot/InstanceId/NodeSignature/HashingStrategy needed to verify a
 // served tx-inclusion proof package offline.
 type UL_Block struct {
-	BlockchainId      string                `json:"blockchainId"`
-	PreviousBlockHash string                `json:"previousBlockHash"`
-	NodeSignature     string                `json:"nodeSignature"`
-	InstanceId        string                `json:"instanceId"`
+	BlockchainId      string `json:"blockchainId"`
+	PreviousBlockHash string `json:"previousBlockHash"`
+	NodeSignature     string `json:"nodeSignature"`
+	InstanceId        string `json:"instanceId"`
+	// SignerPublicKey is the key InstanceId fingerprints, and SignerKeyType names
+	// the algorithm it and NodeSignature use. Both travel with the block so a
+	// reader verifies it with no council to ask and no key type supplied by the
+	// caller, which is what lets a departed member's blocks still verify.
+	SignerPublicKey   string                `json:"signerPublicKey"`
+	SignerKeyType     crypto.KeyType        `json:"signerKeyType"`
 	Hash              string                `json:"blockHash"`
 	Version           string                `json:"version"`
 	NodeVersion       string                `json:"nodeVersion"`
@@ -52,6 +60,9 @@ type UL_Block struct {
 	Transactions      []*ULTransaction      `json:"transactions"`
 	MerkleRoot        string                `json:"merkleRoot"`
 	ProofMerkleRoot   string                `json:"proofMerkleRoot"`
+	SignatureRoot     string                `json:"signatureRoot"`
+	StateRoot         string                `json:"stateRoot"`
+	ActiveRulesDigest string                `json:"activeRulesDigest"`
 	ProofSystem       BlockProofSystem      `json:"proofSystem,omitempty"`
 	CrossReferences   []BlockCrossReference `json:"crossReferences"`
 	Checkpoint        *BlockCheckpoint      `json:"checkpoint,omitempty"`
@@ -94,7 +105,13 @@ func (b UL_Block) GetHashData() []byte {
 	buf.WriteByte('|')
 
 	for _, crossReference := range b.CrossReferences {
-		buf.WriteString(crossReference.BlockHash)
+		writeField(crossReference.BlockHash)
+		writeField(crossReference.BlockchainId)
+		var rh [8]byte
+		binary.BigEndian.PutUint64(rh[:], crossReference.Height)
+		buf.WriteByte('|')
+		buf.Write(rh[:])
+		writeField(crossReference.MerkleRoot)
 		buf.WriteByte('|')
 	}
 
@@ -106,6 +123,9 @@ func (b UL_Block) GetHashData() []byte {
 		for _, limb := range b.Checkpoint.RootOfRoots {
 			writeField(limb)
 		}
+		var rc [8]byte
+		binary.BigEndian.PutUint64(rc[:], uint64(len(b.Checkpoint.RosterGenesisIds)))
+		buf.Write(rc[:])
 		for _, gid := range b.Checkpoint.RosterGenesisIds {
 			writeField(gid)
 		}
@@ -115,6 +135,23 @@ func (b UL_Block) GetHashData() []byte {
 		buf.WriteString("|proofSystem|")
 		buf.WriteString(string(BlockProofSystemStark))
 	}
+
+	buf.WriteString("|signatureRoot|")
+	writeField(b.SignatureRoot)
+	buf.WriteString("|stateRoot|")
+	writeField(b.StateRoot)
+	buf.WriteString("|activeRules|")
+	writeField(b.ActiveRulesDigest)
+
+	// Bind the signer so a block cannot be re-attributed. Without these three the
+	// identity fields sit outside the hash, and any relayer can swap them for its
+	// own and re-sign, keeping the hash, the proof and the chain linkage intact.
+	// The key type is written as its name: the enum renumbered once already, so a
+	// number would name a different algorithm than it did when it was written.
+	buf.WriteString("|signer|")
+	writeField(b.InstanceId)
+	writeField(b.SignerPublicKey)
+	writeField(b.SignerKeyType.String())
 
 	return buf.Bytes()
 }
@@ -190,6 +227,32 @@ func GenerateMerkleRoot(transactions []*ULTransaction, previousMerkleRoot []byte
 type MerkleSibling struct {
 	Hash           []byte `json:"hash"`
 	IsRightSibling bool   `json:"isRightSibling"`
+}
+
+// SignerKey returns the verifying key this block carries and the algorithm it
+// belongs to, after checking the key hashes to the fingerprint in InstanceId.
+// That check is what lets the key ride along with the block: a substituted key
+// names a signer the block does not hold, and is refused before any signature
+// is verified.
+func (b UL_Block) SignerKey() (string, crypto.KeyType, error) {
+	fingerprint, ok := crypto.SplitInstanceId(b.BlockchainId, b.InstanceId)
+	if !ok {
+		return "", crypto.KeyTypeUnset, fmt.Errorf("block instance id missing signer fingerprint")
+	}
+	if b.SignerPublicKey == "" {
+		return "", crypto.KeyTypeUnset, fmt.Errorf("block carries no signer public key")
+	}
+	if b.SignerKeyType == crypto.KeyTypeUnset {
+		return "", crypto.KeyTypeUnset, fmt.Errorf("block carries no signer key type")
+	}
+	claimed, err := crypto.KeyFingerprint(b.SignerPublicKey)
+	if err != nil {
+		return "", crypto.KeyTypeUnset, fmt.Errorf("block signer public key: %w", err)
+	}
+	if claimed != fingerprint {
+		return "", crypto.KeyTypeUnset, fmt.Errorf("block signer key does not match its instance id")
+	}
+	return b.SignerPublicKey, b.SignerKeyType, nil
 }
 
 type TxInclusionProof struct {

@@ -14,8 +14,9 @@ import (
 // expectedBlockchainId, that the inclusion proof binds to the block's
 // declared merkle root, that the merkle root and block hash bindings match
 // the block's declared hashing strategy, and that the block's node signature
-// verifies against the signer key embedded in InstanceId.
-func VerifyTxInclusionProof(pkg *transaction.TxInclusionProofPackage, expectedTxId string, keyType crypto.KeyType, expectedBlockchainId string) error {
+// verifies against the package's signer key, which must hash to the fingerprint
+// the block's InstanceId carries.
+func VerifyTxInclusionProof(pkg *transaction.TxInclusionProofPackage, expectedTxId string, expectedBlockchainId string) error {
 	if pkg == nil || pkg.Proof == nil || pkg.Block == nil {
 		return fmt.Errorf("incomplete proof package")
 	}
@@ -57,15 +58,18 @@ func VerifyTxInclusionProof(pkg *transaction.TxInclusionProofPackage, expectedTx
 		return fmt.Errorf("block hash mismatch")
 	}
 
-	if len(b.InstanceId) <= len(b.BlockchainId) {
-		return fmt.Errorf("block instance id missing signer key")
+	// The block carries the key its instance id fingerprints and the algorithm
+	// that key belongs to, so this verifies offline with no council to ask and
+	// no key type supplied by the caller. SignerKey binds the two.
+	signerKey, signerKeyType, err := b.SignerKey()
+	if err != nil {
+		return err
 	}
-	signerKey := b.InstanceId[len(b.BlockchainId):]
 	sig, err := crypto.HexToBytes(b.NodeSignature)
 	if err != nil {
 		return fmt.Errorf("node signature decode: %w", err)
 	}
-	valid, err := crypto.IsSignatureValid(crypto.DomainBlock, signerKey, []byte(b.Hash), sig, keyType)
+	valid, err := crypto.IsSignatureValid(crypto.DomainBlock, signerKey, []byte(b.Hash), sig, signerKeyType)
 	if err != nil {
 		return fmt.Errorf("node signature verify: %w", err)
 	}

@@ -1,0 +1,294 @@
+package transaction
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/ULedgerInc/go-sdk/pkg/crypto"
+)
+
+func txWithId(id string) *ULTransaction {
+	tx := &ULTransaction{}
+	tx.TransactionId = id
+	return tx
+}
+
+func blockHash(b UL_Block, strategy crypto.UL_HashingStrategy) string {
+	return hex.EncodeToString(crypto.Hash(b.GetHashData(), strategy))
+}
+
+func vectorBlock(height uint64, txIds ...string) UL_Block {
+	txs := make([]*ULTransaction, len(txIds))
+	for i, id := range txIds {
+		txs[i] = txWithId(id)
+	}
+	return UL_Block{
+		Version:           "2.0.0",
+		NodeVersion:       "abc1234",
+		BlockchainId:      "chain-1",
+		PreviousBlockHash: "aa",
+		Height:            height,
+		MerkleRoot:        "bb",
+		Transactions:      txs,
+		ProofSystem:       BlockProofSystemStark,
+		SignatureRoot:     "5151",
+	}
+}
+
+func ordinaryVectorBlock() UL_Block {
+	b := vectorBlock(7, "01", "02")
+	b.CrossReferences = []BlockCrossReference{{BlockHash: "c1"}, {BlockHash: "c2"}}
+	b.StateRoot = "5252"
+	b.ActiveRulesDigest = "5353"
+	return b
+}
+
+const crossReferenceVectorHash = "1ce764c2e8ef117c699bf6b4a47b032febadb5c74685267f29e18adaecf6024d830ca6d5edfe27c02674143fbc568d4b80637773865e6e5421d55481dfced5d9"
+
+const crossReferenceVectorJSON = `{"blockchainId":"chain-1","previousBlockHash":"aa","crossReferences":[{"blockchainId":"chain-a","blockHash":"c1","height":5,"merkleRoot":"d1"},{"blockchainId":"chain-b","blockHash":"c1","height":1099511627776,"merkleRoot":"d2"}],"version":"2.0.0","nodeVersion":"abc1234","height":7,"transactions":[{"transactionId":"01"},{"transactionId":"02"}],"merkleRoot":"bb","signatureRoot":"5151","stateRoot":"5252","activeRulesDigest":"5353","proofSystem":"stark"}`
+
+func crossReferenceVectorBlock() UL_Block {
+	b := ordinaryVectorBlock()
+	b.CrossReferences = []BlockCrossReference{
+		{BlockHash: "c1", BlockchainId: "chain-a", Height: 5, MerkleRoot: "d1"},
+		{BlockHash: "c1", BlockchainId: "chain-b", Height: 1 << 40, MerkleRoot: "d2"},
+	}
+	return b
+}
+
+func checkpointVectorBlock() UL_Block {
+	b := vectorBlock(8, "03")
+	b.Checkpoint = &BlockCheckpoint{Epoch: 3, RootOfRoots: []string{"r1", "r2"}, RosterGenesisIds: []string{"g1", "g2"}}
+	return b
+}
+
+func TestBlockHashGoldenVector(t *testing.T) {
+	cases := []struct {
+		name     string
+		block    UL_Block
+		preimage string
+		hash     string
+	}{
+		{
+			name:     "ordinary",
+			block:    ordinaryVectorBlock(),
+			preimage: "7c00000000000000057c322e302e307c00000000000000077c616263313233347c00000000000000077c636861696e2d317c00000000000000027c61617c00000000000000077c00000000000000027c62627c00000000000000027c30317c7c00000000000000027c30327c00000000000000027c7c00000000000000027c63317c00000000000000007c7c00000000000000007c00000000000000007c7c7c00000000000000027c63327c00000000000000007c7c00000000000000007c00000000000000007c7c7c70726f6f6653797374656d7c737461726b7c7369676e6174757265526f6f747c7c00000000000000047c353135317c7374617465526f6f747c7c00000000000000047c353235327c61637469766552756c65737c7c00000000000000047c353335337c7369676e65727c7c00000000000000007c7c00000000000000007c7c00000000000000057c756e736574",
+			hash:     "0706317ac452c3a17a87fc21aa66a66d7a27185d304cd4c458b5b4bbe575fd8c12b569f8e3795b590082a863aba3937f0dec4e1d2ffc719a41bd3ceb07998923",
+		},
+		{
+			name:     "cross-references",
+			block:    crossReferenceVectorBlock(),
+			preimage: "7c00000000000000057c322e302e307c00000000000000077c616263313233347c00000000000000077c636861696e2d317c00000000000000027c61617c00000000000000077c00000000000000027c62627c00000000000000027c30317c7c00000000000000027c30327c00000000000000027c7c00000000000000027c63317c00000000000000077c636861696e2d617c00000000000000057c00000000000000027c64317c7c00000000000000027c63317c00000000000000077c636861696e2d627c00000100000000007c00000000000000027c64327c7c70726f6f6653797374656d7c737461726b7c7369676e6174757265526f6f747c7c00000000000000047c353135317c7374617465526f6f747c7c00000000000000047c353235327c61637469766552756c65737c7c00000000000000047c353335337c7369676e65727c7c00000000000000007c7c00000000000000007c7c00000000000000057c756e736574",
+			hash:     crossReferenceVectorHash,
+		},
+		{
+			name:     "checkpoint",
+			block:    checkpointVectorBlock(),
+			preimage: "7c00000000000000057c322e302e307c00000000000000077c616263313233347c00000000000000077c636861696e2d317c00000000000000027c61617c00000000000000087c00000000000000027c62627c00000000000000027c30337c00000000000000007c7c636865636b706f696e747c00000000000000037c00000000000000027c72317c00000000000000027c723200000000000000027c00000000000000027c67317c00000000000000027c67327c70726f6f6653797374656d7c737461726b7c7369676e6174757265526f6f747c7c00000000000000047c353135317c7374617465526f6f747c7c00000000000000007c7c61637469766552756c65737c7c00000000000000007c7c7369676e65727c7c00000000000000007c7c00000000000000007c7c00000000000000057c756e736574",
+			hash:     "088a260f33d4da37d4a5e69f9b444192dd0b3b4e4bcd493c6284268b4f51a10618a88ea5790f504c4c96f7382d971b6daa70a07e9d15d25bada0a0fc5f8f24ff",
+		},
+	}
+	for _, c := range cases {
+		if got := hex.EncodeToString(c.block.GetHashData()); got != c.preimage {
+			t.Errorf("%s preimage:\n got %s\nwant %s", c.name, got, c.preimage)
+		}
+		if got := blockHash(c.block, crypto.HASH_SHA3_512); got != c.hash {
+			t.Errorf("%s hash:\n got %s\nwant %s", c.name, got, c.hash)
+		}
+	}
+}
+
+func TestBlockHashCoversTheNewHeaderFields(t *testing.T) {
+	original := blockHash(ordinaryVectorBlock(), crypto.HASH_SHA3_512)
+	changes := []struct {
+		name string
+		set  func(*UL_Block, string)
+	}{
+		{"SignatureRoot", func(b *UL_Block, v string) { b.SignatureRoot = v }},
+		{"StateRoot", func(b *UL_Block, v string) { b.StateRoot = v }},
+		{"ActiveRulesDigest", func(b *UL_Block, v string) { b.ActiveRulesDigest = v }},
+	}
+	for _, c := range changes {
+		for _, value := range []string{"5454", ""} {
+			changed := ordinaryVectorBlock()
+			c.set(&changed, value)
+			if blockHash(changed, crypto.HASH_SHA3_512) == original {
+				t.Errorf("setting %s to %q left the block hash unchanged", c.name, value)
+			}
+		}
+	}
+}
+
+func TestBlockHashBindsCrossReferenceStatementFields(t *testing.T) {
+	original := blockHash(crossReferenceVectorBlock(), crypto.HASH_SHA3_512)
+	changes := []struct {
+		name string
+		set  func(*BlockCrossReference)
+	}{
+		{"BlockchainId", func(r *BlockCrossReference) { r.BlockchainId = "chain-c" }},
+		{"Height", func(r *BlockCrossReference) { r.Height++ }},
+		{"MerkleRoot", func(r *BlockCrossReference) { r.MerkleRoot = "d3" }},
+	}
+	for _, c := range changes {
+		for i := range crossReferenceVectorBlock().CrossReferences {
+			changed := crossReferenceVectorBlock()
+			c.set(&changed.CrossReferences[i])
+			if blockHash(changed, crypto.HASH_SHA3_512) == original {
+				t.Errorf("changing %s of cross-reference %d left the block hash unchanged", c.name, i)
+			}
+		}
+	}
+}
+
+func TestBlockHashOfTheNodeCrossReferenceJSON(t *testing.T) {
+	var b UL_Block
+	if err := json.Unmarshal([]byte(crossReferenceVectorJSON), &b); err != nil {
+		t.Fatalf("decode literal: %v", err)
+	}
+	if got := blockHash(b, crypto.HASH_SHA3_512); got != crossReferenceVectorHash {
+		t.Fatalf("the node's block JSON hashes to\n got %s\nwant %s", got, crossReferenceVectorHash)
+	}
+}
+
+func TestBlockHeaderFieldsSurviveJSON(t *testing.T) {
+	original := ordinaryVectorBlock()
+	raw, err := json.Marshal(original)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	var decoded UL_Block
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if decoded.SignatureRoot != original.SignatureRoot || decoded.StateRoot != original.StateRoot || decoded.ActiveRulesDigest != original.ActiveRulesDigest {
+		t.Fatalf("header fields lost: got %q, %q, %q", decoded.SignatureRoot, decoded.StateRoot, decoded.ActiveRulesDigest)
+	}
+	if got, want := blockHash(decoded, crypto.HASH_SHA3_512), blockHash(original, crypto.HASH_SHA3_512); got != want {
+		t.Fatalf("hash changed through JSON:\n got %s\nwant %s", got, want)
+	}
+
+	raw, err = json.Marshal(UL_Block{})
+	if err != nil {
+		t.Fatalf("encode empty: %v", err)
+	}
+	for _, key := range []string{`"signatureRoot":""`, `"stateRoot":""`, `"activeRulesDigest":""`} {
+		if !bytes.Contains(raw, []byte(key)) {
+			t.Errorf("empty block JSON lacks %s", key)
+		}
+	}
+}
+
+type n2Strategy string
+
+func (s n2Strategy) hashing(t *testing.T) crypto.UL_HashingStrategy {
+	t.Helper()
+	switch s {
+	case "sha256":
+		return crypto.HASH_SHA256
+	case "sha3-256":
+		return crypto.HASH_SHA3_256
+	case "sha3-512":
+		return crypto.HASH_SHA3_512
+	}
+	t.Fatalf("unknown corpus strategy %q", string(s))
+	return 0
+}
+
+type n2Corpus struct {
+	Seed   uint64 `json:"seed"`
+	Blocks []struct {
+		Note              string   `json:"note"`
+		Version           string   `json:"version"`
+		NodeVersion       string   `json:"nodeVersion"`
+		BlockchainId      string   `json:"blockchainId"`
+		PreviousBlockHash string   `json:"previousBlockHash"`
+		Height            uint64   `json:"height"`
+		MerkleRoot        string   `json:"merkleRoot"`
+		TxIds             []string `json:"txIds"`
+		XrefHashes        []string `json:"xrefHashes"`
+		Checkpoint        *struct {
+			Epoch       uint64   `json:"epoch"`
+			RootOfRoots []string `json:"rootOfRoots"`
+			Roster      []string `json:"roster"`
+		} `json:"checkpoint"`
+		SignatureRoot     string     `json:"signatureRoot"`
+		StateRoot         string     `json:"stateRoot"`
+		ActiveRulesDigest string     `json:"activeRulesDigest"`
+		Strategy          n2Strategy `json:"strategy"`
+		Preimage          string     `json:"preimage"`
+		Hash              string     `json:"hash"`
+	} `json:"blocks"`
+	SignatureRoots []struct {
+		Signatures []string   `json:"signatures"`
+		Strategy   n2Strategy `json:"strategy"`
+		TreeRoot   string     `json:"treeRoot"`
+		Root       string     `json:"root"`
+	} `json:"signatureRoots"`
+	ActiveRules []struct {
+		Rules []struct {
+			Rule   string `json:"rule"`
+			Height uint64 `json:"height"`
+		} `json:"rules"`
+		Height   uint64     `json:"height"`
+		Strategy n2Strategy `json:"strategy"`
+		Digest   string     `json:"digest"`
+	} `json:"activeRules"`
+}
+
+func loadN2Corpus(t *testing.T) n2Corpus {
+	t.Helper()
+	f, err := os.Open(filepath.Join("testdata", "n2_corpus.json"))
+	if err != nil {
+		t.Fatalf("open corpus: %v", err)
+	}
+	defer f.Close()
+	dec := json.NewDecoder(f)
+	dec.DisallowUnknownFields()
+	var c n2Corpus
+	if err := dec.Decode(&c); err != nil {
+		t.Fatalf("decode corpus: %v", err)
+	}
+	if len(c.Blocks) == 0 || len(c.SignatureRoots) == 0 || len(c.ActiveRules) == 0 {
+		t.Fatalf("corpus has an empty list: blocks %d, signatureRoots %d, activeRules %d",
+			len(c.Blocks), len(c.SignatureRoots), len(c.ActiveRules))
+	}
+	return c
+}
+
+func TestBlockHashMatchesTheCorpus(t *testing.T) {
+	corpus := loadN2Corpus(t)
+	for i, c := range corpus.Blocks {
+		b := UL_Block{
+			Version:           c.Version,
+			NodeVersion:       c.NodeVersion,
+			BlockchainId:      c.BlockchainId,
+			PreviousBlockHash: c.PreviousBlockHash,
+			Height:            c.Height,
+			MerkleRoot:        c.MerkleRoot,
+			ProofSystem:       BlockProofSystemStark,
+			SignatureRoot:     c.SignatureRoot,
+			StateRoot:         c.StateRoot,
+			ActiveRulesDigest: c.ActiveRulesDigest,
+		}
+		for _, id := range c.TxIds {
+			b.Transactions = append(b.Transactions, txWithId(id))
+		}
+		for _, h := range c.XrefHashes {
+			b.CrossReferences = append(b.CrossReferences, BlockCrossReference{BlockHash: h})
+		}
+		if c.Checkpoint != nil {
+			b.Checkpoint = &BlockCheckpoint{Epoch: c.Checkpoint.Epoch, RootOfRoots: c.Checkpoint.RootOfRoots, RosterGenesisIds: c.Checkpoint.Roster}
+		}
+		if got := hex.EncodeToString(b.GetHashData()); got != c.Preimage {
+			t.Errorf("blocks case %d (%s) preimage:\n got %s\nwant %s", i, c.Note, got, c.Preimage)
+			continue
+		}
+		if got := blockHash(b, c.Strategy.hashing(t)); got != c.Hash {
+			t.Errorf("blocks case %d (%s) hash:\n got %s\nwant %s", i, c.Note, got, c.Hash)
+		}
+	}
+}

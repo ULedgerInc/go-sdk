@@ -245,9 +245,15 @@ func TestVerifySignedResolutionRequiresResolutionDomain(t *testing.T) {
 
 func TestVerifyCrossChecksIssuerKeyAgainstBlockSigner(t *testing.T) {
 	v := loadVector(t, "ed25519")
+	// An instance id names the signer by fingerprint, so the cross-check hashes
+	// the issuer key the credential carries and compares that.
+	fingerprint, err := crypto.KeyFingerprint(v.PublicKeyHex)
+	if err != nil {
+		t.Fatalf("fingerprint: %v", err)
+	}
 	good := &transaction.TxInclusionProofPackage{Block: &transaction.UL_Block{
 		BlockchainId: "chain-1",
-		InstanceId:   "chain-1" + v.PublicKeyHex,
+		InstanceId:   "chain-1" + fingerprint,
 	}}
 	if _, err := VerifyCredentialJWT(v.IdentityCredentialJws, VerifyOptions{
 		KeyType: crypto.KeyTypeED25519, SignerPublicKeyHex: v.PublicKeyHex,
@@ -269,7 +275,7 @@ func TestVerifyCrossChecksIssuerKeyAgainstBlockSigner(t *testing.T) {
 
 	wrongChain := &transaction.TxInclusionProofPackage{Block: &transaction.UL_Block{
 		BlockchainId: "other-chain",
-		InstanceId:   "other-chain" + v.PublicKeyHex,
+		InstanceId:   "other-chain" + fingerprint,
 	}}
 	if _, err := VerifyCredentialJWT(v.IdentityCredentialJws, VerifyOptions{
 		KeyType: crypto.KeyTypeED25519, SignerPublicKeyHex: v.PublicKeyHex,
