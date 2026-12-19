@@ -11,9 +11,30 @@ import (
 	"github.com/ULedgerInc/go-sdk/pkg/transaction"
 )
 
+// KeySource says where VerifyCredentialJWT may take the signing key from.
+type KeySource int
+
+const (
+	// KeySourcePinned takes the key from SignerPublicKeyHex alone, and is the
+	// zero value so a caller gets it by default. A token carrying a different
+	// key in its header fails, because the signature is checked against the
+	// pinned key.
+	KeySourcePinned KeySource = iota
+	// KeySourceHeader falls back to the key the token carries when the caller
+	// pins none. That key is self-asserted: anyone can sign a payload naming
+	// any issuer and publish the key they signed it with, so on its own this
+	// shows only that the token signs itself, and a revocation check made
+	// with it is equally self-asserted. Pass ProofPackage with it, which
+	// binds the key to the block signer of the issuing chain.
+	KeySourceHeader
+)
+
 type VerifyOptions struct {
-	KeyType            crypto.KeyType
+	KeyType crypto.KeyType
+	// SignerPublicKeyHex pins the signing key. Leaving it empty needs
+	// KeySource set to KeySourceHeader, or verification fails closed.
 	SignerPublicKeyHex string
+	KeySource          KeySource
 	// ProofPackage, if set, cross-checks the issuer key against the proof
 	// block's proposer key, so on multi-node councils it only passes when
 	// the referenced block was proposed by the issuing node; it fails closed
@@ -38,12 +59,19 @@ func VerifyCredentialJWT(token string, opts VerifyOptions) (*CredentialPayload, 
 	if _, err := AlgForKeyType(opts.KeyType); err != nil {
 		return nil, err
 	}
+	// Reading the key out of the token is opt-in. Taking it silently would
+	// turn every unpinned call into one that accepts any token carrying its
+	// own key, which is a forgery an attacker mints for themselves.
 	signerKey := opts.SignerPublicKeyHex
-	if signerKey == "" {
-		signerKey = header.UlPublicKeyHex
+	if signerKey == "" && opts.KeySource == KeySourceHeader && header.Jwk != nil {
+		fromHeader, err := header.Jwk.PublicKeyHex()
+		if err != nil {
+			return nil, fmt.Errorf("signer key from the jws header: %w", err)
+		}
+		signerKey = fromHeader
 	}
 	if signerKey == "" {
-		return nil, fmt.Errorf("no signer public key available: pin SignerPublicKeyHex or supply a header with ulPublicKeyHex")
+		return nil, fmt.Errorf("no signer public key available: pin SignerPublicKeyHex, or set KeySource to KeySourceHeader to trust the self-asserted key the token carries")
 	}
 
 	payloadJSON, err := VerifyJWS(token, opts.KeyType, signerKey)

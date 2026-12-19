@@ -1,6 +1,7 @@
 package credential
 
 import (
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -17,13 +18,84 @@ const (
 	TypVCJWT   = "vc+jwt"
 )
 
+// HeaderJwk carries the "jwk" JWS header parameter, which holds one of two
+// shapes under a single field name: a curve key with coordinates, or an AKP
+// key whose algorithm fixes its parameters. It keeps them as separate types
+// and picks between them on "kty" when reading, so each key decodes as the
+// shape its own kty names.
+const (
+	okpKty     = "OKP"
+	ed25519Crv = "Ed25519"
+)
+
+type HeaderJwk struct {
+	Curve *transaction.PublicKeyJwk
+	Akp   *AkpJwk
+}
+
+func (h HeaderJwk) MarshalJSON() ([]byte, error) {
+	switch {
+	case h.Akp != nil:
+		return json.Marshal(h.Akp)
+	case h.Curve != nil:
+		return json.Marshal(h.Curve)
+	default:
+		return nil, fmt.Errorf("jwk holds no key")
+	}
+}
+
+func (h *HeaderJwk) UnmarshalJSON(data []byte) error {
+	var probe struct {
+		Kty string `json:"kty"`
+	}
+	if err := json.Unmarshal(data, &probe); err != nil {
+		return fmt.Errorf("invalid jwk: %w", err)
+	}
+	if probe.Kty == AkpKty {
+		var akp AkpJwk
+		if err := json.Unmarshal(data, &akp); err != nil {
+			return fmt.Errorf("invalid AKP jwk: %w", err)
+		}
+		h.Akp, h.Curve = &akp, nil
+		return nil
+	}
+	var curve transaction.PublicKeyJwk
+	if err := json.Unmarshal(data, &curve); err != nil {
+		return fmt.Errorf("invalid jwk: %w", err)
+	}
+	h.Curve, h.Akp = &curve, nil
+	return nil
+}
+
+// PublicKeyHex returns the signing key the header carries, in hex. An AKP key
+// and an Ed25519 key both hold their key whole. A secp256k1 JWK holds the two
+// coordinates, which this SDK has no decoder for, so that one key type is
+// still pinned by the caller.
+func (h *HeaderJwk) PublicKeyHex() (string, error) {
+	if h.Akp != nil {
+		return h.Akp.PublicKeyHex()
+	}
+	if h.Curve == nil {
+		return "", fmt.Errorf("jwk holds no key")
+	}
+	if h.Curve.Kty != okpKty || h.Curve.Crv != ed25519Crv {
+		return "", fmt.Errorf("a %q/%q jwk carries no key this SDK can read", h.Curve.Kty, h.Curve.Crv)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(h.Curve.X)
+	if err != nil {
+		return "", fmt.Errorf("invalid Ed25519 x encoding: %w", err)
+	}
+	if len(raw) != ed25519.PublicKeySize {
+		return "", fmt.Errorf("invalid Ed25519 public key length %d, want %d", len(raw), ed25519.PublicKeySize)
+	}
+	return crypto.BytesToHex(raw), nil
+}
+
 type Header struct {
-	Alg            string                    `json:"alg"`
-	Typ            string                    `json:"typ"`
-	Kid            string                    `json:"kid,omitempty"`
-	Jwk            *transaction.PublicKeyJwk `json:"jwk,omitempty"`
-	UlKeyType      string                    `json:"ulKeyType,omitempty"`
-	UlPublicKeyHex string                    `json:"ulPublicKeyHex,omitempty"`
+	Alg string     `json:"alg"`
+	Typ string     `json:"typ"`
+	Kid string     `json:"kid,omitempty"`
+	Jwk *HeaderJwk `json:"jwk,omitempty"`
 }
 
 func AlgForKeyType(kt crypto.KeyType) (string, error) {
