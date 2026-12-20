@@ -243,44 +243,60 @@ func TestVerifySignedResolutionRequiresResolutionDomain(t *testing.T) {
 	}
 }
 
+// The signing key is held here because the cross-check verifies the block
+// signature, and a golden vector carries only a public key.
 func TestVerifyCrossChecksIssuerKeyAgainstBlockSigner(t *testing.T) {
-	v := loadVector(t, "ed25519")
-	// An instance id names the signer by fingerprint, so the cross-check hashes
-	// the issuer key the credential carries and compares that.
-	fingerprint, err := crypto.KeyFingerprint(v.PublicKeyHex)
-	if err != nil {
-		t.Fatalf("fingerprint: %v", err)
-	}
-	good := &transaction.TxInclusionProofPackage{Block: &transaction.UL_Block{
-		BlockchainId: "chain-1",
-		InstanceId:   "chain-1" + fingerprint,
-	}}
-	if _, err := VerifyCredentialJWT(v.IdentityCredentialJws, VerifyOptions{
-		KeyType: crypto.KeyTypeED25519, SignerPublicKeyHex: v.PublicKeyHex,
-		ProofPackage: good, Now: fixedNow,
+	key := seededKey(t, crypto.KeyTypeED25519)
+	publicKeyHex := key.GetPublicKeyHex(true)
+	token := mintCredential(t, key, AlgEdDSA, nil, "chain-1")
+
+	if _, err := VerifyCredentialJWT(token, VerifyOptions{
+		KeyType: crypto.KeyTypeED25519, SignerPublicKeyHex: publicKeyHex,
+		ProofPackage: signedProof(t, "chain-1", key), Now: fixedNow,
 	}); err != nil {
 		t.Fatalf("matching block signer must pass: %v", err)
 	}
 
-	wrongKey := &transaction.TxInclusionProofPackage{Block: &transaction.UL_Block{
-		BlockchainId: "chain-1",
-		InstanceId:   "chain-1" + "AB12CD",
-	}}
-	if _, err := VerifyCredentialJWT(v.IdentityCredentialJws, VerifyOptions{
-		KeyType: crypto.KeyTypeED25519, SignerPublicKeyHex: v.PublicKeyHex,
-		ProofPackage: wrongKey, Now: fixedNow,
+	// An instance id names the signer by fingerprint, so the cross-check hashes
+	// the issuer key the credential carries and compares that. A block another
+	// member signed is well formed, which leaves the comparison as the only
+	// thing that can refuse it.
+	if _, err := VerifyCredentialJWT(token, VerifyOptions{
+		KeyType: crypto.KeyTypeED25519, SignerPublicKeyHex: publicKeyHex,
+		ProofPackage: signedProof(t, "chain-1", otherSeededKey(t, crypto.KeyTypeED25519)), Now: fixedNow,
 	}); err == nil {
 		t.Error("mismatched block signer key must fail")
 	}
 
-	wrongChain := &transaction.TxInclusionProofPackage{Block: &transaction.UL_Block{
-		BlockchainId: "other-chain",
-		InstanceId:   "other-chain" + fingerprint,
-	}}
-	if _, err := VerifyCredentialJWT(v.IdentityCredentialJws, VerifyOptions{
-		KeyType: crypto.KeyTypeED25519, SignerPublicKeyHex: v.PublicKeyHex,
-		ProofPackage: wrongChain, Now: fixedNow,
+	if _, err := VerifyCredentialJWT(token, VerifyOptions{
+		KeyType: crypto.KeyTypeED25519, SignerPublicKeyHex: publicKeyHex,
+		ProofPackage: signedProof(t, "other-chain", key), Now: fixedNow,
 	}); err == nil {
 		t.Error("issuer chain mismatch must fail")
+	}
+}
+
+// The kid a vector carries is the key fingerprint, the same value that ends
+// the instance id of a block the chain signed, so a verifier holding either
+// can match the credential to its signer. The node writes these vectors and
+// both SDKs read them, so this pins the three copies together.
+func TestGoldenVectorKidIsTheKeyFingerprint(t *testing.T) {
+	for name := range goldenKeyTypes {
+		v := loadVector(t, name)
+		want, err := crypto.KeyFingerprint(v.PublicKeyHex)
+		if err != nil {
+			t.Fatalf("%s: KeyFingerprint: %v", name, err)
+		}
+		header, _, _, _, err := ParseCompactJWS(v.IdentityCredentialJws)
+		if err != nil {
+			t.Fatalf("%s: ParseCompactJWS: %v", name, err)
+		}
+		_, got, found := strings.Cut(header.Kid, "#node-")
+		if !found {
+			t.Fatalf("%s: kid %q has no #node- segment", name, header.Kid)
+		}
+		if got != want {
+			t.Errorf("%s: kid fingerprint = %q, want %q", name, got, want)
+		}
 	}
 }

@@ -60,21 +60,6 @@ func VerifyTxInclusionProof(pkg *transaction.TxInclusionProofPackage, expectedTx
 
 	// The block carries the key its instance id fingerprints and the algorithm
 	// that key belongs to, so this verifies offline with no council to ask and
-	// no key type supplied by the caller. SignerKey binds the two.
-	signerKey, signerKeyType, err := b.SignerKey()
-	if err != nil {
-		return err
-	}
-	sig, err := crypto.HexToBytes(b.NodeSignature)
-	if err != nil {
-		return fmt.Errorf("node signature decode: %w", err)
-	}
-	valid, err := crypto.IsSignatureValid(crypto.DomainBlock, signerKey, []byte(b.Hash), sig, signerKeyType)
-	if err != nil {
-		return fmt.Errorf("node signature verify: %w", err)
-	}
-	if !valid {
-		return fmt.Errorf("node signature invalid")
-	}
-	return nil
+	// no key type supplied by the caller.
+	return b.VerifyNodeSignature()
 }

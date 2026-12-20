@@ -39,7 +39,9 @@ type VerifyOptions struct {
 	// ProofPackage, if set, cross-checks the issuer key against the proof
 	// block's proposer key, so on multi-node councils it only passes when
 	// the referenced block was proposed by the issuing node; it fails closed
-	// otherwise.
+	// otherwise. The block must carry the key its instance id fingerprints
+	// and that key's signature over the block hash, so a package assembled
+	// from two string fields is refused.
 	ProofPackage  *transaction.TxInclusionProofPackage
 	StatusListJWS string
 	Now           time.Time
@@ -49,9 +51,12 @@ type VerifyOptions struct {
 // offline: tamper-evident under operator honesty. The signer key is either
 // pinned by the caller or self-sourced from the JWS header; passing a
 // ProofPackage additionally cross-checks the issuer key against the block
-// signer the proof was served with. The cross-check assumes the package was
-// already validated with audit.VerifyTxInclusionProof; an unverified package
-// proves nothing about the issuer.
+// signer the proof was served with, and requires that block to be signed by
+// the key it names. That refuses a package built by hand. A forger still signs
+// their own block with the key they are claiming, so run
+// audit.VerifyTxInclusionProof on the package first: it ties the package to a
+// chain, and until the chain license names the instance key it is the
+// strongest binding a holder of the token alone can make.
 func VerifyCredentialJWT(token string, opts VerifyOptions) (*CredentialPayload, error) {
 	header, _, _, _, err := ParseCompactJWS(token)
 	if err != nil {
@@ -108,6 +113,11 @@ func VerifyCredentialJWT(token string, opts VerifyOptions) (*CredentialPayload, 
 		}
 		if issuerFingerprint != fingerprint {
 			return nil, fmt.Errorf("issuer key does not match block signer key")
+		}
+		// Without this the comparison above weighs two fields a caller filled
+		// in, so a key taken off the token would bind to a block nobody wrote.
+		if err := b.VerifyNodeSignature(); err != nil {
+			return nil, fmt.Errorf("proof block: %w", err)
 		}
 	}
 
