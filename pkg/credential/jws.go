@@ -45,10 +45,11 @@ func (h HeaderJwk) MarshalJSON() ([]byte, error) {
 }
 
 // privateJwkMembers are the JWK parameters that carry secret key material:
-// "d" for a curve key, "priv" for an AKP key and "k" for a symmetric one. A
-// public jwk holds none of them, and a stock JOSE library refuses one that
-// does, so this SDK refuses it too and the two agree on the same bytes.
-var privateJwkMembers = []string{"d", "priv", "k"}
+// "d" for a curve key, "priv" for an AKP key, "k" for a symmetric one and the
+// RSA factors. A public jwk holds none of them, and a stock JOSE library
+// refuses one that does, so this SDK refuses it too and the two agree on the
+// same bytes.
+var privateJwkMembers = []string{"d", "priv", "k", "p", "q", "dp", "dq", "qi"}
 
 func (h *HeaderJwk) UnmarshalJSON(data []byte) error {
 	var probe struct {
