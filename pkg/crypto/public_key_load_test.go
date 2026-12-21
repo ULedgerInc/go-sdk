@@ -11,7 +11,7 @@ import (
 // validation scratch pool, and the backends used to disagree: a rejected load
 // dropped the key on one and kept the previous wallet's on the others.
 func TestPublicKeyLoadContract(t *testing.T) {
-	keyTypes := []KeyType{KeyTypeSecp256k1, KeyTypeED25519, KeyTypeMlDSA87}
+	keyTypes := knownKeyTypes
 
 	for _, keyType := range keyTypes {
 		t.Run(keyType.String(), func(t *testing.T) {

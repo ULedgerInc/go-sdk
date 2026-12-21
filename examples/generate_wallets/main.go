@@ -14,16 +14,12 @@ import (
 )
 
 func getKeyType(keyTypeStr string) (crypto.KeyType, error) {
-	switch keyTypeStr {
-	case "secp256k1":
-		return crypto.KeyTypeSecp256k1, nil
-	case "mldsa87":
-		return crypto.KeyTypeMlDSA87, nil
-	case "ed25519":
-		return crypto.KeyTypeED25519, nil
-	default:
-		return 0, fmt.Errorf("invalid key type: %s", keyTypeStr)
+	keyType := crypto.ParseCryptoKeyType(keyTypeStr)
+	if keyType == crypto.KeyTypeUnset {
+		return crypto.KeyTypeUnset, fmt.Errorf("invalid key type %q; write one of %s", keyTypeStr, crypto.KnownKeyTypeNames())
 	}
+
+	return keyType, nil
 }
 
 func sanitizeString(input string) string {
@@ -38,7 +34,7 @@ func main() {
 	parentAddress := ""
 	password := ""
 	outputCount := 1
-	keyType := crypto.KeyTypeSecp256k1
+	keyType := crypto.KeyTypeMlDSA87
 	entropy := wallet.MakeEntropy(256)
 	auth := make(map[string]wallet.UL_AuthPermission, 0)
 
@@ -78,9 +74,9 @@ func main() {
 			&cli.StringFlag{
 				Name:        "keyType",
 				Aliases:     []string{"k"},
-				Usage:       "Key type (secp256k1, mldsa87, ed25519)",
-				Value:       "secp256k1",
-				DefaultText: "secp256k1",
+				Usage:       "Key type (" + crypto.KnownKeyTypeNames() + ")",
+				Value:       crypto.DEFAULT_KEY_TYPE.String(),
+				DefaultText: crypto.DEFAULT_KEY_TYPE.String(),
 				Action: func(ctx context.Context, cmd *cli.Command, str string) error {
 					var err error
 					keyType, err = getKeyType(str)

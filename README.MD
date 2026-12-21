@@ -10,11 +10,11 @@ go get github.com/ULedgerInc/go-sdk
 
 ### Generating a wallet
 
-This generates a new wallet using the secp256k1 algorithm and saves it to the specified output folder.
+This generates a new wallet using the mldsa87 algorithm and saves it to the specified output folder.
 Auth provides an optional parameter to set authority groups for the wallet, such as "wallet" or "admin".
 
 ```bash
-go run examples/generate_wallets/main.go --keyType=secp256k1 --output=./wallets --auth='{"wallet":{"update":true}}'
+go run examples/generate_wallets/main.go --keyType=mldsa87 --output=./wallets --auth='{"wallet":{"update":true}}'
 ```
 
 Additionally you can pipe the output directly to the register wallet command:

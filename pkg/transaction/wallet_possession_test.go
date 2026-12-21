@@ -9,19 +9,19 @@ import (
 )
 
 func TestWalletPossessionSigningBytesVector(t *testing.T) {
-	got := hex.EncodeToString(WalletPossessionSigningBytes("chain-1", "parent-addr", "04ABCD", crypto.KeyTypeSecp256k1))
+	got := hex.EncodeToString(WalletPossessionSigningBytes("chain-1", "parent-addr", "04ABCD", crypto.KeyTypeMlDSA87))
 	want := "554c57414c4c4554504f50" +
 		"7c000000077c" + hex.EncodeToString([]byte("chain-1")) +
 		"7c0000000b7c" + hex.EncodeToString([]byte("parent-addr")) +
 		"7c000000067c" + hex.EncodeToString([]byte("04abcd")) +
-		"7c000000097c" + hex.EncodeToString([]byte("secp256k1"))
+		"7c000000077c" + hex.EncodeToString([]byte("mldsa87"))
 	if got != want {
 		t.Fatalf("signing bytes = %s, want %s", got, want)
 	}
 }
 
 func TestProveWalletPossessionVerifies(t *testing.T) {
-	for _, kt := range []crypto.KeyType{crypto.KeyTypeSecp256k1, crypto.KeyTypeMlDSA87} {
+	for _, kt := range []crypto.KeyType{crypto.KeyTypeMlDSA87} {
 		w, _, err := wallet.GenerateNewWallet("pw", kt, "parent-addr", nil, wallet.DefaultEntropy)
 		if err != nil {
 			t.Fatalf("GenerateNewWallet: %v", err)

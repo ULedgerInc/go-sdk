@@ -42,9 +42,7 @@ func buildToken(t *testing.T, key crypto.ULKey, alg, typ string, payload any) st
 
 func TestAlgForKeyType(t *testing.T) {
 	cases := map[crypto.KeyType]string{
-		crypto.KeyTypeSecp256k1: "ES256K",
-		crypto.KeyTypeED25519:   "EdDSA",
-		crypto.KeyTypeMlDSA87:   "ML-DSA-87",
+		crypto.KeyTypeMlDSA87: "ML-DSA-87",
 	}
 	for kt, want := range cases {
 		got, err := AlgForKeyType(kt)
@@ -69,10 +67,10 @@ func TestParseCompactJWSRejectsMalformed(t *testing.T) {
 }
 
 func TestVerifyJWSRoundTrip(t *testing.T) {
-	key := seededKey(t, crypto.KeyTypeED25519)
+	key := seededKey(t, crypto.KeyTypeMlDSA87)
 	pub := key.GetPublicKeyHex(true)
-	token := buildToken(t, key, AlgEdDSA, TypVCJWT, map[string]string{"hello": "world"})
-	payload, err := VerifyJWS(token, crypto.KeyTypeED25519, pub)
+	token := buildToken(t, key, AlgMLDSA87, TypVCJWT, map[string]string{"hello": "world"})
+	payload, err := VerifyJWS(token, crypto.KeyTypeMlDSA87, pub)
 	if err != nil {
 		t.Fatalf("VerifyJWS: %v", err)
 	}
@@ -83,38 +81,42 @@ func TestVerifyJWSRoundTrip(t *testing.T) {
 }
 
 func TestVerifyJWSRejectsWrongTyp(t *testing.T) {
-	key := seededKey(t, crypto.KeyTypeED25519)
+	key := seededKey(t, crypto.KeyTypeMlDSA87)
 	pub := key.GetPublicKeyHex(true)
-	token := buildToken(t, key, AlgEdDSA, "JWT", map[string]int{"n": 1})
-	_, err := VerifyJWS(token, crypto.KeyTypeED25519, pub)
+	token := buildToken(t, key, AlgMLDSA87, "JWT", map[string]int{"n": 1})
+	_, err := VerifyJWS(token, crypto.KeyTypeMlDSA87, pub)
 	if err == nil || !strings.Contains(err.Error(), "typ") {
 		t.Errorf("expected typ mismatch error, got %v", err)
 	}
 }
 
 func TestVerifyJWSRejectsAlgSubstitution(t *testing.T) {
-	key := seededKey(t, crypto.KeyTypeED25519)
+	key := seededKey(t, crypto.KeyTypeMlDSA87)
 	pub := key.GetPublicKeyHex(true)
-	token := buildToken(t, key, AlgEdDSA, TypVCJWT, map[string]int{"n": 1})
-	if _, err := VerifyJWS(token, crypto.KeyTypeSecp256k1, pub); err == nil {
-		t.Error("verifying an EdDSA token as ES256K must fail alg pinning")
+	// Verification pins the algorithm from the key type, so a header naming a
+	// retired one is refused however well-formed the rest is.
+	for _, alg := range []string{"ES256K", "EdDSA"} {
+		token := buildToken(t, key, alg, TypVCJWT, map[string]int{"n": 1})
+		if _, err := VerifyJWS(token, crypto.KeyTypeMlDSA87, pub); err == nil {
+			t.Errorf("a token headed %s must fail alg pinning", alg)
+		}
 	}
 }
 
 func TestVerifyJWSRejectsTamperedPayload(t *testing.T) {
-	key := seededKey(t, crypto.KeyTypeED25519)
+	key := seededKey(t, crypto.KeyTypeMlDSA87)
 	pub := key.GetPublicKeyHex(true)
-	token := buildToken(t, key, AlgEdDSA, TypVCJWT, map[string]int{"n": 1})
+	token := buildToken(t, key, AlgMLDSA87, TypVCJWT, map[string]int{"n": 1})
 	parts := strings.Split(token, ".")
 	tampered := base64.RawURLEncoding.EncodeToString([]byte(`{"n":2}`))
-	if _, err := VerifyJWS(parts[0]+"."+tampered+"."+parts[2], crypto.KeyTypeED25519, pub); err == nil {
+	if _, err := VerifyJWS(parts[0]+"."+tampered+"."+parts[2], crypto.KeyTypeMlDSA87, pub); err == nil {
 		t.Error("tampered payload must fail")
 	}
 }
 
 func TestVerifyJWSGolden(t *testing.T) {
-	v := loadVector(t, "secp256k1")
-	payload, err := VerifyJWS(v.IdentityCredentialJws, crypto.KeyTypeSecp256k1, v.PublicKeyHex)
+	v := loadVector(t, "mldsa87")
+	payload, err := VerifyJWS(v.IdentityCredentialJws, crypto.KeyTypeMlDSA87, v.PublicKeyHex)
 	if err != nil {
 		t.Fatalf("VerifyJWS golden: %v", err)
 	}

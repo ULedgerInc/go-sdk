@@ -42,7 +42,7 @@ func signedBlockWith(t *testing.T, encodeHex func([]byte) string, sign func(key 
 		ProofMerkleRoot: encodeHex(root),
 		MerkleRoot:      encodeHex(crypto.Hash(root, crypto.HASH_SHA3_512)),
 	}
-	key := crypto.NewED25519Key(sha256.New())
+	key := crypto.NewMLDSA87Key(sha256.New())
 	seed := make([]byte, 32)
 	if err := key.GenerateKeyFromSeed(seed); err != nil {
 		t.Fatalf("key: %v", err)
@@ -70,7 +70,7 @@ func signedBlockWith(t *testing.T, encodeHex func([]byte) string, sign func(key 
 	if err != nil {
 		t.Fatalf("assemble: %v", err)
 	}
-	return pkg, crypto.KeyTypeED25519
+	return pkg, crypto.KeyTypeMlDSA87
 }
 
 func TestVerifyTxInclusionProof_Valid(t *testing.T) {
@@ -112,7 +112,7 @@ func TestVerifyTxInclusionProof_WrongChain(t *testing.T) {
 
 func TestVerifyTxInclusionProof_WrongSigner(t *testing.T) {
 	pkg, _ := signedBlock(t)
-	other := crypto.NewED25519Key(sha256.New())
+	other := crypto.NewMLDSA87Key(sha256.New())
 	seed := make([]byte, 32)
 	seed[0] = 9
 	if err := other.GenerateKeyFromSeed(seed); err != nil {
@@ -135,7 +135,7 @@ func TestVerifyTxInclusionProof_WrongSigner(t *testing.T) {
 // any signature is checked.
 func TestVerifyTxInclusionProof_SignerKeyNotMatchingFingerprintRejected(t *testing.T) {
 	pkg, _ := signedBlock(t)
-	other := crypto.NewED25519Key(sha256.New())
+	other := crypto.NewMLDSA87Key(sha256.New())
 	seed := make([]byte, 32)
 	seed[0] = 7
 	if err := other.GenerateKeyFromSeed(seed); err != nil {

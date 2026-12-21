@@ -24,9 +24,7 @@ type goldenVector struct {
 }
 
 var goldenKeyTypes = map[string]crypto.KeyType{
-	"secp256k1": crypto.KeyTypeSecp256k1,
-	"ed25519":   crypto.KeyTypeED25519,
-	"mldsa87":   crypto.KeyTypeMlDSA87,
+	"mldsa87": crypto.KeyTypeMlDSA87,
 }
 
 func loadVector(t *testing.T, name string) goldenVector {
@@ -62,9 +60,9 @@ func TestVerifyGoldenCredentialsAllKeyTypes(t *testing.T) {
 }
 
 func TestVerifyDetectsRevocation(t *testing.T) {
-	v := loadVector(t, "ed25519")
+	v := loadVector(t, "mldsa87")
 	_, err := VerifyCredentialJWT(v.IdentityCredentialJws, VerifyOptions{
-		KeyType: crypto.KeyTypeED25519, SignerPublicKeyHex: v.PublicKeyHex,
+		KeyType: crypto.KeyTypeMlDSA87, SignerPublicKeyHex: v.PublicKeyHex,
 		StatusListJWS: v.StatusListRevokedJws, Now: fixedNow,
 	})
 	if err == nil || !strings.Contains(err.Error(), "revoked") {
@@ -73,9 +71,9 @@ func TestVerifyDetectsRevocation(t *testing.T) {
 }
 
 func TestVerifyDetectsExpiry(t *testing.T) {
-	v := loadVector(t, "ed25519")
+	v := loadVector(t, "mldsa87")
 	_, err := VerifyCredentialJWT(v.IdentityCredentialJws, VerifyOptions{
-		KeyType: crypto.KeyTypeED25519, SignerPublicKeyHex: v.PublicKeyHex,
+		KeyType: crypto.KeyTypeMlDSA87, SignerPublicKeyHex: v.PublicKeyHex,
 		Now: time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC),
 	})
 	if err == nil {
@@ -84,13 +82,14 @@ func TestVerifyDetectsExpiry(t *testing.T) {
 }
 
 func TestVerifyRejectsTamperAndAlgConfusion(t *testing.T) {
-	v := loadVector(t, "ed25519")
+	v := loadVector(t, "mldsa87")
 	parts := strings.Split(v.IdentityCredentialJws, ".")
 	tampered := parts[0] + "." + strings.Replace(parts[1], "a", "b", 1) + "." + parts[2]
-	if _, err := VerifyCredentialJWT(tampered, VerifyOptions{KeyType: crypto.KeyTypeED25519, SignerPublicKeyHex: v.PublicKeyHex, Now: fixedNow}); err == nil {
+	if _, err := VerifyCredentialJWT(tampered, VerifyOptions{KeyType: crypto.KeyTypeMlDSA87, SignerPublicKeyHex: v.PublicKeyHex, Now: fixedNow}); err == nil {
 		t.Error("tampered payload accepted")
 	}
-	if _, err := VerifyCredentialJWT(v.IdentityCredentialJws, VerifyOptions{KeyType: crypto.KeyTypeSecp256k1, SignerPublicKeyHex: v.PublicKeyHex, Now: fixedNow}); err == nil {
+	substituted := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"ES256K","typ":"vc+jwt"}`)) + "." + parts[1] + "." + parts[2]
+	if _, err := VerifyCredentialJWT(substituted, VerifyOptions{KeyType: crypto.KeyTypeMlDSA87, SignerPublicKeyHex: v.PublicKeyHex, Now: fixedNow}); err == nil {
 		t.Error("alg substitution accepted")
 	}
 }
@@ -136,20 +135,20 @@ func buildLocalStatusList(id string, iat, exp int64) CredentialPayload {
 }
 
 func TestVerifyRejectsExpiredStatusList(t *testing.T) {
-	key := seededKey(t, crypto.KeyTypeED25519)
+	key := seededKey(t, crypto.KeyTypeMlDSA87)
 	pub := key.GetPublicKeyHex(true)
 	statusURL := "https://node.example/identity/credentials/status/chain-1/1"
 
 	credIat := fixedNow.Add(-24 * time.Hour).Unix()
 	credExp := fixedNow.Add(24 * time.Hour).Unix()
-	credJws := buildToken(t, key, AlgEdDSA, TypVCJWT, buildLocalCredential(statusURL, credIat, credExp))
+	credJws := buildToken(t, key, AlgMLDSA87, TypVCJWT, buildLocalCredential(statusURL, credIat, credExp))
 
 	pastIat := fixedNow.Add(-2 * 365 * 24 * time.Hour).Unix()
 	pastExp := fixedNow.Add(-24 * time.Hour).Unix()
-	expiredList := buildToken(t, key, AlgEdDSA, TypVCJWT, buildLocalStatusList(statusURL, pastIat, pastExp))
+	expiredList := buildToken(t, key, AlgMLDSA87, TypVCJWT, buildLocalStatusList(statusURL, pastIat, pastExp))
 
 	_, err := VerifyCredentialJWT(credJws, VerifyOptions{
-		KeyType: crypto.KeyTypeED25519, SignerPublicKeyHex: pub,
+		KeyType: crypto.KeyTypeMlDSA87, SignerPublicKeyHex: pub,
 		StatusListJWS: expiredList, Now: fixedNow,
 	})
 	if err == nil || !strings.Contains(err.Error(), "status list expired") {
@@ -158,21 +157,21 @@ func TestVerifyRejectsExpiredStatusList(t *testing.T) {
 }
 
 func TestVerifyRejectsMismatchedStatusListBinding(t *testing.T) {
-	key := seededKey(t, crypto.KeyTypeED25519)
+	key := seededKey(t, crypto.KeyTypeMlDSA87)
 	pub := key.GetPublicKeyHex(true)
 	statusURL := "https://node.example/identity/credentials/status/chain-1/1"
 	wrongURL := "https://node.example/identity/credentials/status/chain-1/other-list"
 
 	credIat := fixedNow.Add(-24 * time.Hour).Unix()
 	credExp := fixedNow.Add(24 * time.Hour).Unix()
-	credJws := buildToken(t, key, AlgEdDSA, TypVCJWT, buildLocalCredential(statusURL, credIat, credExp))
+	credJws := buildToken(t, key, AlgMLDSA87, TypVCJWT, buildLocalCredential(statusURL, credIat, credExp))
 
 	listIat := fixedNow.Add(-24 * time.Hour).Unix()
 	listExp := fixedNow.Add(24 * time.Hour).Unix()
-	mismatchedList := buildToken(t, key, AlgEdDSA, TypVCJWT, buildLocalStatusList(wrongURL, listIat, listExp))
+	mismatchedList := buildToken(t, key, AlgMLDSA87, TypVCJWT, buildLocalStatusList(wrongURL, listIat, listExp))
 
 	_, err := VerifyCredentialJWT(credJws, VerifyOptions{
-		KeyType: crypto.KeyTypeED25519, SignerPublicKeyHex: pub,
+		KeyType: crypto.KeyTypeMlDSA87, SignerPublicKeyHex: pub,
 		StatusListJWS: mismatchedList, Now: fixedNow,
 	})
 	if err == nil || !strings.Contains(err.Error(), "status list does not match credential status entry") {
@@ -198,7 +197,7 @@ func TestVerifySignedResolutionGolden(t *testing.T) {
 }
 
 func TestVerifySignedResolutionPinnedSignerKey(t *testing.T) {
-	v := loadVector(t, "ed25519")
+	v := loadVector(t, "mldsa87")
 	if _, err := VerifySignedResolution(v.SignedResolutionEnvelope, "chain-1", v.PublicKeyHex); err != nil {
 		t.Fatalf("matching pinned key must pass: %v", err)
 	}
@@ -217,7 +216,7 @@ func TestVerifySignedResolutionRequiresResolutionDomain(t *testing.T) {
 	}
 	payloadB64 := base64.RawURLEncoding.EncodeToString([]byte(`{"id":"did:ulnet:chain-1:aa11"}`))
 	input := resolutionSigningInput(freshnessJSON, payloadB64)
-	for _, kt := range []crypto.KeyType{crypto.KeyTypeSecp256k1, crypto.KeyTypeED25519, crypto.KeyTypeMlDSA87} {
+	for _, kt := range []crypto.KeyType{crypto.KeyTypeMlDSA87} {
 		key := seededKey(t, kt)
 		envelope := func(sig []byte, err error) transaction.SignedResolutionEnvelope {
 			t.Helper()
@@ -246,12 +245,12 @@ func TestVerifySignedResolutionRequiresResolutionDomain(t *testing.T) {
 // The signing key is held here because the cross-check verifies the block
 // signature, and a golden vector carries only a public key.
 func TestVerifyCrossChecksIssuerKeyAgainstBlockSigner(t *testing.T) {
-	key := seededKey(t, crypto.KeyTypeED25519)
+	key := seededKey(t, crypto.KeyTypeMlDSA87)
 	publicKeyHex := key.GetPublicKeyHex(true)
-	token := mintCredential(t, key, AlgEdDSA, nil, "chain-1")
+	token := mintCredential(t, key, AlgMLDSA87, nil, "chain-1")
 
 	if _, err := VerifyCredentialJWT(token, VerifyOptions{
-		KeyType: crypto.KeyTypeED25519, SignerPublicKeyHex: publicKeyHex,
+		KeyType: crypto.KeyTypeMlDSA87, SignerPublicKeyHex: publicKeyHex,
 		ProofPackage: signedProof(t, "chain-1", key), Now: fixedNow,
 	}); err != nil {
 		t.Fatalf("matching block signer must pass: %v", err)
@@ -262,14 +261,14 @@ func TestVerifyCrossChecksIssuerKeyAgainstBlockSigner(t *testing.T) {
 	// member signed is well formed, which leaves the comparison as the only
 	// thing that can refuse it.
 	if _, err := VerifyCredentialJWT(token, VerifyOptions{
-		KeyType: crypto.KeyTypeED25519, SignerPublicKeyHex: publicKeyHex,
-		ProofPackage: signedProof(t, "chain-1", otherSeededKey(t, crypto.KeyTypeED25519)), Now: fixedNow,
+		KeyType: crypto.KeyTypeMlDSA87, SignerPublicKeyHex: publicKeyHex,
+		ProofPackage: signedProof(t, "chain-1", otherSeededKey(t, crypto.KeyTypeMlDSA87)), Now: fixedNow,
 	}); err == nil {
 		t.Error("mismatched block signer key must fail")
 	}
 
 	if _, err := VerifyCredentialJWT(token, VerifyOptions{
-		KeyType: crypto.KeyTypeED25519, SignerPublicKeyHex: publicKeyHex,
+		KeyType: crypto.KeyTypeMlDSA87, SignerPublicKeyHex: publicKeyHex,
 		ProofPackage: signedProof(t, "other-chain", key), Now: fixedNow,
 	}); err == nil {
 		t.Error("issuer chain mismatch must fail")

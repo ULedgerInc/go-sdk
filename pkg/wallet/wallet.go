@@ -189,7 +189,7 @@ func checkKeyPair(key crypto.ULKey, publicKeyHex string) error {
 	return nil
 }
 
-// Creates a wallet from the provided public and private key hex strings. The keyType specifies the type of key (e.g., secp256k1, ed25519, ...).
+// Creates a wallet from the provided public and private key hex strings. The keyType specifies the key type, which is mldsa87.
 func GetWalletFromHex(publicKeyHex, privateKeyHex string, keyType crypto.KeyType) (UL_Wallet, error) {
 	hasher := crypto.GetHasherByType(keyType)
 	key, err := crypto.GetKeyByType(keyType, hasher)
@@ -261,7 +261,7 @@ func GenerateFromMnemonic(mnemonic string, passphrase string, keyType crypto.Key
 }
 
 // Generates a new wallet with a random mnemonic and derives the key from it.
-// The passphrase is used to derive the key from the mnemonic, and the keyType specifies the type of key (e.g., secp256k1, ed25519, ...).
+// The passphrase is used to derive the key from the mnemonic, and the keyType specifies the key type, which is mldsa87.
 // The parent and authGroups are optional fields that can be set for the wallet.
 // The entropy parameter allows for custom entropy to be provided for mnemonic generation; if nil, default entropy is used. This follows BIP-39 standards for mnemonic generation.
 //
