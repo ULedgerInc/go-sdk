@@ -1,5 +1,6 @@
 *.json
 !pkg/transaction/testdata/n2_corpus.json
+!pkg/credential/testdata/golden/*.json
 .DS_Store
 testOutput/
 testResults/

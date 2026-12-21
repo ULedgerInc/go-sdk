@@ -342,3 +342,26 @@ func VerifyTxInclusion(proof *TxInclusionProof, expectedMerkleRoot string) error
 	}
 	return nil
 }
+
+// VerifyNodeSignature checks a block against itself: the key its instance id
+// fingerprints signed the block hash under the block domain. A block failing
+// this says nothing about where it came from, so anything taking a key or a
+// chain id from a block runs it first.
+func (b UL_Block) VerifyNodeSignature() error {
+	signerKey, signerKeyType, err := b.SignerKey()
+	if err != nil {
+		return err
+	}
+	sig, err := crypto.HexToBytes(b.NodeSignature)
+	if err != nil {
+		return fmt.Errorf("node signature decode: %w", err)
+	}
+	valid, err := crypto.IsSignatureValid(crypto.DomainBlock, signerKey, []byte(b.Hash), sig, signerKeyType)
+	if err != nil {
+		return fmt.Errorf("node signature verify: %w", err)
+	}
+	if !valid {
+		return fmt.Errorf("node signature invalid")
+	}
+	return nil
+}

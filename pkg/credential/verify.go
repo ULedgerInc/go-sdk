@@ -11,13 +11,37 @@ import (
 	"github.com/ULedgerInc/go-sdk/pkg/transaction"
 )
 
+// KeySource says where VerifyCredentialJWT may take the signing key from.
+type KeySource int
+
+const (
+	// KeySourcePinned takes the key from SignerPublicKeyHex alone, and is the
+	// zero value so a caller gets it by default. A token carrying a different
+	// key in its header fails, because the signature is checked against the
+	// pinned key.
+	KeySourcePinned KeySource = iota
+	// KeySourceHeader takes the key the token carries, and requires
+	// ProofPackage with it. That key is self-asserted: anyone can sign a
+	// payload naming any issuer and publish the key they signed it with, so
+	// on its own it shows only that the token signs itself, and a revocation
+	// check made with it is equally self-asserted. ProofPackage is what binds
+	// it to the block signer of the issuing chain, so the two travel
+	// together and an empty ProofPackage is refused.
+	KeySourceHeader
+)
+
 type VerifyOptions struct {
-	KeyType            crypto.KeyType
+	KeyType crypto.KeyType
+	// SignerPublicKeyHex pins the signing key. Leaving it empty needs
+	// KeySource set to KeySourceHeader, or verification fails closed.
 	SignerPublicKeyHex string
+	KeySource          KeySource
 	// ProofPackage, if set, cross-checks the issuer key against the proof
 	// block's proposer key, so on multi-node councils it only passes when
 	// the referenced block was proposed by the issuing node; it fails closed
-	// otherwise.
+	// otherwise. The block must carry the key its instance id fingerprints
+	// and that key's signature over the block hash, so a package assembled
+	// from two string fields is refused.
 	ProofPackage  *transaction.TxInclusionProofPackage
 	StatusListJWS string
 	Now           time.Time
@@ -27,9 +51,12 @@ type VerifyOptions struct {
 // offline: tamper-evident under operator honesty. The signer key is either
 // pinned by the caller or self-sourced from the JWS header; passing a
 // ProofPackage additionally cross-checks the issuer key against the block
-// signer the proof was served with. The cross-check assumes the package was
-// already validated with audit.VerifyTxInclusionProof; an unverified package
-// proves nothing about the issuer.
+// signer the proof was served with, and requires that block to be signed by
+// the key it names. That refuses a package built by hand. A forger still signs
+// their own block with the key they are claiming, so run
+// audit.VerifyTxInclusionProof on the package first: it ties the package to a
+// chain, and until the chain license names the instance key it is the
+// strongest binding a holder of the token alone can make.
 func VerifyCredentialJWT(token string, opts VerifyOptions) (*CredentialPayload, error) {
 	header, _, _, _, err := ParseCompactJWS(token)
 	if err != nil {
@@ -38,12 +65,30 @@ func VerifyCredentialJWT(token string, opts VerifyOptions) (*CredentialPayload, 
 	if _, err := AlgForKeyType(opts.KeyType); err != nil {
 		return nil, err
 	}
+	// Reading the key out of the token is opt-in. Taking it silently would
+	// turn every unpinned call into one that accepts any token carrying its
+	// own key, which is a forgery an attacker mints for themselves.
+	// A key read off the token binds to nothing by itself, so the proof that
+	// ties it to the chain is required beside it.
+	if opts.KeySource == KeySourceHeader && opts.ProofPackage == nil {
+		return nil, fmt.Errorf("KeySourceHeader needs a ProofPackage to bind the token's key to its chain")
+	}
 	signerKey := opts.SignerPublicKeyHex
-	if signerKey == "" {
-		signerKey = header.UlPublicKeyHex
+	if signerKey == "" && opts.KeySource == KeySourceHeader {
+		// Say which of the two things went wrong. A token minted before the
+		// header carried a key has no jwk at all, and telling that caller to
+		// opt in names a step they already took.
+		if header.Jwk == nil {
+			return nil, fmt.Errorf("this token carries no jwk to take a signer key from: pin SignerPublicKeyHex")
+		}
+		fromHeader, err := header.Jwk.PublicKeyHex()
+		if err != nil {
+			return nil, fmt.Errorf("signer key from the jws header: %w", err)
+		}
+		signerKey = fromHeader
 	}
 	if signerKey == "" {
-		return nil, fmt.Errorf("no signer public key available: pin SignerPublicKeyHex or supply a header with ulPublicKeyHex")
+		return nil, fmt.Errorf("no signer public key available: pin SignerPublicKeyHex, or set KeySource to KeySourceHeader to trust the self-asserted key the token carries")
 	}
 
 	payloadJSON, err := VerifyJWS(token, opts.KeyType, signerKey)
@@ -68,6 +113,11 @@ func VerifyCredentialJWT(token string, opts VerifyOptions) (*CredentialPayload, 
 		}
 		if issuerFingerprint != fingerprint {
 			return nil, fmt.Errorf("issuer key does not match block signer key")
+		}
+		// Without this the comparison above weighs two fields a caller filled
+		// in, so a key taken off the token would bind to a block nobody wrote.
+		if err := b.VerifyNodeSignature(); err != nil {
+			return nil, fmt.Errorf("proof block: %w", err)
 		}
 	}
 

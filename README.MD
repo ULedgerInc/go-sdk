@@ -41,3 +41,15 @@ It is perfectly legal to author a transaction that results in no change to a wal
 ```bash
 go run examples/alter_wallets/main.go --target=fd97f868cf2bb29caa4703c79113ca0deb8f4e3110102e378d9d171254eec2aa --blockchain=08c28f29a62819120958984b761ddf8ccb45951612731409873994958fd150a2 --node=https://node.example.com
 ```
+
+## Tests
+
+```bash
+go test ./...
+(cd conformance && go test ./...)
+```
+
+The second command is a module of its own, because it verifies a credential
+with `go-jose`, which binds the standard library's `crypto/mldsa` and needs Go
+1.27. Keeping it apart leaves this module's floor at go 1.24.1. `go test ./...`
+at the root passes without it, so run both.
