@@ -16,19 +16,19 @@ type KeyType int
 // explicit choice of secp256k1.
 const (
 	KeyTypeUnset KeyType = iota
-	KeyTypeSecp256k1
 	KeyTypeMlDSA87
-	KeyTypeED25519
 )
 
-// DEFAULT_KEY_TYPE is secp256k1, a starting value for a caller that wants one.
+// DEFAULT_KEY_TYPE is mldsa87, a starting value for a caller that wants one.
 // Parsing reaches for it nowhere: a name outside the enum gives KeyTypeUnset,
 // and the caller decides what to do with that.
-const DEFAULT_KEY_TYPE = KeyTypeSecp256k1
+const DEFAULT_KEY_TYPE = KeyTypeMlDSA87
 
 // knownKeyTypes holds the enum once, so the membership test and the name list
-// all read the same list.
-var knownKeyTypes = []KeyType{KeyTypeSecp256k1, KeyTypeMlDSA87, KeyTypeED25519}
+// all read the same list. ML-DSA-87 is its only entry since the classical
+// types were removed, and the list stays because a further algorithm is then
+// an enum value and two switch arms.
+var knownKeyTypes = []KeyType{KeyTypeMlDSA87}
 
 // IsKnown reports whether k names a key type this build supports. An unset
 // value, or one outside the enum, fails it.
@@ -65,12 +65,8 @@ func numericKeyTypeError(value float64) error {
 
 func (k KeyType) String() string {
 	switch k {
-	case KeyTypeED25519:
-		return "ed25519"
 	case KeyTypeMlDSA87:
 		return "mldsa87"
-	case KeyTypeSecp256k1:
-		return "secp256k1"
 	case KeyTypeUnset:
 		return "unset"
 	default:
@@ -83,12 +79,8 @@ func (k KeyType) String() string {
 // secp256k1 and signed with it.
 func ParseCryptoKeyType(key string) KeyType {
 	switch strings.ToLower(key) {
-	case KeyTypeED25519.String():
-		return KeyTypeED25519
 	case KeyTypeMlDSA87.String():
 		return KeyTypeMlDSA87
-	case KeyTypeSecp256k1.String():
-		return KeyTypeSecp256k1
 	default:
 		return KeyTypeUnset
 	}
@@ -155,12 +147,8 @@ type ULKey interface {
 
 func GetKeyByType(keyType KeyType, hasher hash.Hash) (ULKey, error) {
 	switch keyType {
-	case KeyTypeSecp256k1:
-		return NewSecp256k1Key(hasher), nil
 	case KeyTypeMlDSA87:
 		return NewMLDSA87Key(hasher), nil
-	case KeyTypeED25519:
-		return NewED25519Key(hasher), nil
 	default:
 		return nil, fmt.Errorf("invalid key type: %d", keyType)
 	}

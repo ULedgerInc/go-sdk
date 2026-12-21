@@ -61,7 +61,7 @@ func TestResolveDIDSigned(t *testing.T) {
 			w.Write([]byte(`{
 			  "payload": "eyJmb28iOiJiYXIifQ",
 			  "freshness": {"chainId": "chain-1", "headHeight": 5, "headBlockHash": "deadbeef", "signedAt": "2026-07-20T00:00:00Z"},
-			  "signer": {"publicKey": "04abcd", "keyType": "ed25519"},
+			  "signer": {"publicKey": "04abcd", "keyType": "mldsa87"},
 			  "signature": "aabbcc"
 			}`))
 		default:
@@ -82,7 +82,7 @@ func TestResolveDIDSigned(t *testing.T) {
 	if env.Freshness.ChainId != "chain-1" || env.Freshness.HeadHeight != 5 || env.Freshness.HeadBlockHash != "deadbeef" {
 		t.Errorf("freshness = %+v", env.Freshness)
 	}
-	if env.Signer.PublicKey != "04abcd" || env.Signer.KeyType.String() != "ed25519" {
+	if env.Signer.PublicKey != "04abcd" || env.Signer.KeyType.String() != "mldsa87" {
 		t.Errorf("signer = %+v", env.Signer)
 	}
 	if env.Signature != "aabbcc" {

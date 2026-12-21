@@ -14,16 +14,12 @@ import (
 )
 
 func getKeyType(keyTypeStr string) (crypto.KeyType, error) {
-	switch keyTypeStr {
-	case "secp256k1":
-		return crypto.KeyTypeSecp256k1, nil
-	case "mldsa87":
-		return crypto.KeyTypeMlDSA87, nil
-	case "ed25519":
-		return crypto.KeyTypeED25519, nil
-	default:
-		return 0, fmt.Errorf("invalid key type: %s", keyTypeStr)
+	keyType := crypto.ParseCryptoKeyType(keyTypeStr)
+	if keyType == crypto.KeyTypeUnset {
+		return crypto.KeyTypeUnset, fmt.Errorf("invalid key type %q; write one of %s", keyTypeStr, crypto.KnownKeyTypeNames())
 	}
+
+	return keyType, nil
 }
 
 func sanitizeString(input string) string {
@@ -38,7 +34,7 @@ func main() {
 	parentAddress := ""
 	password := ""
 	outputCount := 1
-	keyType := crypto.KeyTypeSecp256k1
+	keyType := crypto.KeyTypeMlDSA87
 	entropy := wallet.MakeEntropy(256)
 	auth := make(map[string]wallet.UL_AuthPermission, 0)
 

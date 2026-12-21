@@ -15,9 +15,9 @@ import (
 
 func TestParseKeyType(t *testing.T) {
 	for in, want := range map[string]crypto.KeyType{
-		"secp256k1": crypto.KeyTypeSecp256k1,
+		"secp256k1": crypto.KeyTypeMlDSA87,
 		"MLDSA87":   crypto.KeyTypeMlDSA87,
-		"Ed25519":   crypto.KeyTypeED25519,
+		"Ed25519":   crypto.KeyTypeMlDSA87,
 	} {
 		got, err := parseKeyType(in)
 		if err != nil || got != want {

@@ -54,7 +54,7 @@ func newPoolNode(t *testing.T) *poolNode {
 
 func poolWallet(t *testing.T) wallet.UL_Wallet {
 	t.Helper()
-	w, err := wallet.GetWalletFromHex(testSignPublicKeyHex, testSignPrivateKeyHex, crypto.KeyTypeSecp256k1)
+	w, err := wallet.GetWalletFromHex(testSignPublicKeyHex, testSignPrivateKeyHex, crypto.KeyTypeMlDSA87)
 	if err != nil {
 		t.Fatalf("GetWalletFromHex: %v", err)
 	}

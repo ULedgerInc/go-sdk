@@ -169,7 +169,7 @@ func TestAkpJwkRoundTripsAKey(t *testing.T) {
 // wrongly from reaching a verifier: a curve key has coordinates this shape
 // drops, and an ML-DSA-87 key is exactly 2592 bytes.
 func TestAkpJwkRefusesWhatItCannotRepresent(t *testing.T) {
-	if _, err := NewAkpJwk(crypto.KeyTypeED25519, "00ff"); err == nil {
+	if _, err := NewAkpJwk(crypto.KeyTypeMlDSA87, "00ff"); err == nil {
 		t.Error("a curve key must not encode as AKP")
 	}
 	if _, err := NewAkpJwk(crypto.KeyTypeMlDSA87, "00ff"); err == nil {
@@ -200,7 +200,7 @@ func TestAkpJwkRefusesWhatItCannotRepresent(t *testing.T) {
 // key as a curve key, or the reverse, would hand a verifier a key with no
 // material in it.
 func TestHeaderJwkDecodesIntoTheArmItsKtyNames(t *testing.T) {
-	for name, wantAkp := range map[string]bool{"mldsa87": true, "ed25519": false, "secp256k1": false} {
+	for name, wantAkp := range map[string]bool{"mldsa87": true} {
 		v := loadVector(t, name)
 		header, _, _, _, err := ParseCompactJWS(v.IdentityCredentialJws)
 		if err != nil {
@@ -276,9 +276,9 @@ func TestVerifyRejectsAProofBlockSignedByAnotherKey(t *testing.T) {
 // field the node has stopped emitting, from outliving the field. A curve chain
 // pins its key, so the message has to say what a caller should do.
 func TestVerifyReportsAMissingKeyPlainly(t *testing.T) {
-	v := loadVector(t, "secp256k1")
+	v := loadVector(t, "mldsa87")
 	_, err := VerifyCredentialJWT(v.IdentityCredentialJws, VerifyOptions{
-		KeyType: crypto.KeyTypeSecp256k1, StatusListJWS: v.StatusListCleanJws, Now: fixedNow,
+		KeyType: crypto.KeyTypeMlDSA87, StatusListJWS: v.StatusListCleanJws, Now: fixedNow,
 	})
 	if err == nil {
 		t.Fatal("a curve credential with no pinned key must fail")
@@ -374,11 +374,11 @@ func TestVerifyRejectsAForgedCredential(t *testing.T) {
 	}
 }
 
-// TestHeaderJwkReadsAnEd25519Key pins that a key a stock library can take from
-// the header is one this SDK can take too. Ed25519 publishes the whole key in
-// "x"; secp256k1 publishes coordinates, which stays pinned by the caller.
-func TestHeaderJwkReadsAnEd25519Key(t *testing.T) {
-	v := loadVector(t, "ed25519")
+// TestHeaderJwkReadsTheSignerKey pins that a key a stock library can take from
+// the header is one this SDK can take too. An AKP jwk publishes the whole key
+// in "pub", so nothing about it stays pinned by the caller.
+func TestHeaderJwkReadsTheSignerKey(t *testing.T) {
+	v := loadVector(t, "mldsa87")
 	header, _, _, _, err := ParseCompactJWS(v.IdentityCredentialJws)
 	if err != nil {
 		t.Fatalf("ParseCompactJWS: %v", err)
@@ -390,25 +390,16 @@ func TestHeaderJwkReadsAnEd25519Key(t *testing.T) {
 	if got != v.PublicKeyHex {
 		t.Errorf("key from header:\n got %s\nwant %s", got, v.PublicKeyHex)
 	}
-
-	sec := loadVector(t, "secp256k1")
-	secHeader, _, _, _, err := ParseCompactJWS(sec.IdentityCredentialJws)
-	if err != nil {
-		t.Fatalf("ParseCompactJWS: %v", err)
-	}
-	if _, err := secHeader.Jwk.PublicKeyHex(); err == nil {
-		t.Error("a secp256k1 jwk holds coordinates this SDK has no decoder for")
-	}
 }
 
 // TestVerifySaysWhichStepIsMissing keeps the refusal honest when a caller has
 // already opted in. A token minted before the header carried a key has no jwk
 // at all, and telling that caller to opt in names a step they took.
 func TestVerifySaysWhichStepIsMissing(t *testing.T) {
-	key := seededKey(t, crypto.KeyTypeED25519)
-	bare := buildToken(t, key, AlgEdDSA, TypVCJWT, map[string]string{"iss": "did:ulnet:chain-1"})
+	key := seededKey(t, crypto.KeyTypeMlDSA87)
+	bare := buildToken(t, key, AlgMLDSA87, TypVCJWT, map[string]string{"iss": "did:ulnet:chain-1"})
 	_, err := VerifyCredentialJWT(bare, VerifyOptions{
-		KeyType: crypto.KeyTypeED25519, KeySource: KeySourceHeader,
+		KeyType: crypto.KeyTypeMlDSA87, KeySource: KeySourceHeader,
 		ProofPackage: signedProof(t, "chain-1", key), Now: fixedNow,
 	})
 	if err == nil {

@@ -20,7 +20,7 @@ func main() {
 	privateKeyHex := "46871FC92D83F41BEC1BE9C820BEBAF1DF906CDA4E11A5E66784B09C3C6B1F76"
 	// Uncompressed public key
 	publicKeyHex := "042D14822C75648ACCC0E44BAE5312D11000351A302AE047A2D0B55984F6D9D392178B12427749ACB67E3A15F4C0EBDD23BE7DBCFAC82826A5FD3055F81B4ACC82"
-	firstWallet, err := wallet.GetWalletFromHex(publicKeyHex, privateKeyHex, crypto.KeyTypeSecp256k1)
+	firstWallet, err := wallet.GetWalletFromHex(publicKeyHex, privateKeyHex, crypto.KeyTypeMlDSA87)
 	if err != nil {
 		fmt.Printf("GetWalletFromPrivateKey() error = %v", err)
 		return
@@ -29,7 +29,7 @@ func main() {
 	privateKeyHex2 := "8511885EE2FFBACE539EA454C5C1FEC54F04EE57F8820F910E9AE842C7F71972"
 	publicKeyHex2 := "04CB435FDF7D9AE78F4D6A6CCE3CC4AB9E21B8577EFAE2DD628D4093230010FF3394D9D3F14E8665D927ABB93E09835AD4A1565446A4F173CC03061D0467C469A3"
 
-	secondWallet, err := wallet.GetWalletFromHex(publicKeyHex2, privateKeyHex2, crypto.KeyTypeSecp256k1)
+	secondWallet, err := wallet.GetWalletFromHex(publicKeyHex2, privateKeyHex2, crypto.KeyTypeMlDSA87)
 	if err != nil {
 		fmt.Printf("GetWalletFromPrivateKey() error = %v", err)
 		return

@@ -46,7 +46,7 @@ func loadCredential(t *testing.T, name string) string {
 // library and no ULedger code. Nothing in this test touches this SDK's own
 // parsing or crypto, and the key comes from the token itself.
 func TestStockJoseVerifiesOurCredentials(t *testing.T) {
-	for _, name := range []string{"mldsa87", "ed25519"} {
+	for _, name := range []string{"mldsa87"} {
 		token := loadCredential(t, name)
 		sig, err := jose.ParseSigned(token, stockAlgs)
 		if err != nil {
@@ -80,16 +80,5 @@ func TestStockJoseReadsOurAkpJwk(t *testing.T) {
 	}
 	if len(pub.Bytes()) != mldsa.MLDSA87PublicKeySize {
 		t.Errorf("public key is %d bytes, want %d", len(pub.Bytes()), mldsa.MLDSA87PublicKeySize)
-	}
-}
-
-// TestStockJoseRefusesES256K records the limit of the claim above. go-jose
-// registers no ES256K, so a secp256k1 credential needs this SDK to verify it.
-// A chain created today runs ML-DSA-87, so the gap closes as chains turn over;
-// it is pinned here so the next reader meets it in the suite.
-func TestStockJoseRefusesES256K(t *testing.T) {
-	algs := append(stockAlgs, jose.ES256)
-	if _, err := jose.ParseSigned(loadCredential(t, "secp256k1"), algs); err == nil {
-		t.Error("go-jose gained ES256K support; widen stockAlgs and the claim it pins")
 	}
 }

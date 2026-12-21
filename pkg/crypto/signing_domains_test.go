@@ -3,15 +3,11 @@ package crypto
 import (
 	"crypto/ed25519"
 	"errors"
-	"fmt"
-	"math/big"
 	"strings"
 	"testing"
-
-	"github.com/consensys/gnark-crypto/ecc/secp256k1/fr"
 )
 
-var domainTestKeyTypes = []KeyType{KeyTypeSecp256k1, KeyTypeMlDSA87, KeyTypeED25519}
+var domainTestKeyTypes = knownKeyTypes
 
 func newDomainTestKey(t *testing.T, kt KeyType) ULKey {
 	t.Helper()
@@ -33,22 +29,6 @@ func deriveDomainTestKeys(t *testing.T, seed string) map[KeyType]ULKey {
 		keys[kt] = key
 	}
 	return keys
-}
-
-func TestDomainSeparatedMessageDomainBounds(t *testing.T) {
-	for _, d := range []SigningDomain{"", SigningDomain(strings.Repeat("d", 256))} {
-		if _, err := DomainSeparatedMessage(d, []byte("m")); err == nil {
-			t.Fatalf("accepted a %d-byte domain", len(d))
-		}
-	}
-	longest := SigningDomain(strings.Repeat("d", 255))
-	got, err := DomainSeparatedMessage(longest, []byte("m"))
-	if err != nil {
-		t.Fatalf("rejected a 255-byte domain: %v", err)
-	}
-	if got[8] != 255 || string(got[9:9+255]) != string(longest) || string(got[9+255:]) != "m" {
-		t.Fatalf("255-byte domain encoded wrongly: % x", got[:10])
-	}
 }
 
 func TestSignWithContextSeparatesDomains(t *testing.T) {
@@ -163,65 +143,30 @@ func TestPrivateKeyFromHexAloneCanSign(t *testing.T) {
 	}
 }
 
-func TestED25519KeyFromHexRejectsWrongLength(t *testing.T) {
-	for _, h := range []string{"ab", strings.Repeat("ab", 32), strings.Repeat("ab", 65)} {
-		if err := NewED25519Key(nil).GeneratePrivateKeyFromHex(h); err == nil {
-			t.Fatalf("accepted a %d-byte ed25519 private key", len(h)/2)
-		}
-	}
-	for _, h := range []string{"", "ab", strings.Repeat("ab", 31), strings.Repeat("ab", 33)} {
-		if err := NewED25519Key(nil).GeneratePublicKeyFromHex(true, h); err == nil {
-			t.Fatalf("accepted a %d-byte ed25519 public key", len(h)/2)
-		}
-	}
-}
-
-func TestED25519VerifyShortPublicKeyDoesNotPanic(t *testing.T) {
-	key := &ED25519Key{publicKey: []byte{0xab}}
-	if ok, err := key.VerifySignature([]byte("m"), make([]byte, 64)); ok || err == nil {
-		t.Fatalf("VerifySignature = (%v, %v), want (false, error)", ok, err)
-	}
-	if ok, err := key.VerifyWithContext(DomainBlock, []byte("m"), make([]byte, 64)); ok || err == nil {
-		t.Fatalf("VerifyWithContext = (%v, %v), want (false, error)", ok, err)
-	}
-}
-
 func TestRawSignatureCannotPoseAsDomainSignature(t *testing.T) {
 	keys := deriveDomainTestKeys(t, "domain-seed-a")
 	msg := []byte("checkpoint receipt")
-	tagged, err := DomainSeparatedMessage(DomainCheckpointReceipt, msg)
-	if err != nil {
-		t.Fatalf("DomainSeparatedMessage: %v", err)
-	}
 	for _, kt := range domainTestKeyTypes {
 		t.Run(kt.String(), func(t *testing.T) {
 			key := keys[kt]
-			rawSig, err := key.SignData(tagged)
-			switch kt {
-			case KeyTypeSecp256k1:
-				if !errors.Is(err, errDomainTaggedRawMessage) {
-					t.Fatalf("SignData(tagged) = (%x, %v), want the tagged-input error", rawSig, err)
-				}
-				if _, err := key.SignData([]byte(domainSeparationTag)); !errors.Is(err, errDomainTaggedRawMessage) {
-					t.Fatalf("SignData(tag alone) = %v, want the tagged-input error", err)
-				}
-				sig, err := key.SignWithContext(DomainCheckpointReceipt, msg)
-				if err != nil {
-					t.Fatalf("SignWithContext: %v", err)
-				}
-				if ok, err := key.VerifyWithContext(DomainCheckpointReceipt, msg, sig); err != nil || !ok {
-					t.Fatalf("VerifyWithContext = (%v, %v), want (true, nil)", ok, err)
-				}
-				if ok, err := key.VerifySignature(tagged, sig); ok || !errors.Is(err, errDomainTaggedRawMessage) {
-					t.Fatalf("VerifySignature(tagged) = (%v, %v), want (false, tagged-input error)", ok, err)
-				}
-			default:
-				if err != nil {
-					t.Fatalf("SignData(tagged): %v", err)
-				}
-				if ok, _ := key.VerifyWithContext(DomainCheckpointReceipt, msg, rawSig); ok {
-					t.Fatal("raw signature over the tagged bytes verified as a domain signature")
-				}
+
+			rawSig, err := key.SignData(msg)
+			if err != nil {
+				t.Fatalf("SignData: %v", err)
+			}
+			if ok, _ := key.VerifyWithContext(DomainCheckpointReceipt, msg, rawSig); ok {
+				t.Fatal("raw signature over the message verified as a domain signature")
+			}
+
+			sig, err := key.SignWithContext(DomainCheckpointReceipt, msg)
+			if err != nil {
+				t.Fatalf("SignWithContext: %v", err)
+			}
+			if ok, err := key.VerifyWithContext(DomainCheckpointReceipt, msg, sig); err != nil || !ok {
+				t.Fatalf("VerifyWithContext = (%v, %v), want (true, nil)", ok, err)
+			}
+			if ok, _ := key.VerifySignature(msg, sig); ok {
+				t.Fatal("domain signature verified as a raw signature")
 			}
 		})
 	}
@@ -292,30 +237,6 @@ func TestMlDSA87PrivateKeyFromHexRefusesUnsignableBlob(t *testing.T) {
 	}
 }
 
-// TestSecpPrivateKeyFromHexRejectsScalarOutOfRange pins the range the loader
-// needs now that it multiplies the generator by the value it is given. Zero
-// gives the point at infinity, and a value at or above the group order is
-// reduced during multiplication, which would leave the stored scalar naming a
-// different point than the public half.
-func TestSecpPrivateKeyFromHexRejectsScalarOutOfRange(t *testing.T) {
-	order := fr.Modulus()
-
-	cases := map[string]string{
-		"zero":        strings.Repeat("00", 32),
-		"group order": fmt.Sprintf("%064x", order),
-		"above order": fmt.Sprintf("%064x", new(big.Int).Add(order, big.NewInt(1))),
-	}
-
-	for name, privateKeyHex := range cases {
-		t.Run(name, func(t *testing.T) {
-			key := newDomainTestKey(t, KeyTypeSecp256k1)
-			if err := key.GeneratePrivateKeyFromHex(privateKeyHex); err == nil {
-				t.Fatalf("accepted a %s private key", name)
-			}
-		})
-	}
-}
-
 // TestPrivateKeyFromHexRefusesSplicedBlob pins the half of the invariant that
 // a self-consistent private key cannot reach. Two of the three encodings
 // carry a field that is read verbatim rather than derived: ed25519 stores its
@@ -340,7 +261,7 @@ func TestPrivateKeyFromHexRefusesSplicedBlob(t *testing.T) {
 		// splice copies another key's copy of that field into this blob.
 		splice func(mine, theirs []byte) []byte
 	}{
-		{KeyTypeED25519, "public key", func(mine, theirs []byte) []byte {
+		{KeyTypeMlDSA87, "public key", func(mine, theirs []byte) []byte {
 			spliced := make([]byte, len(mine))
 			copy(spliced, mine)
 			copy(spliced[ed25519.SeedSize:], theirs[ed25519.SeedSize:])

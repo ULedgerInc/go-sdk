@@ -12,8 +12,6 @@ import (
 )
 
 const (
-	AlgES256K  = "ES256K"
-	AlgEdDSA   = "EdDSA"
 	AlgMLDSA87 = "ML-DSA-87"
 	TypVCJWT   = "vc+jwt"
 )
@@ -119,10 +117,6 @@ type Header struct {
 
 func AlgForKeyType(kt crypto.KeyType) (string, error) {
 	switch kt {
-	case crypto.KeyTypeSecp256k1:
-		return AlgES256K, nil
-	case crypto.KeyTypeED25519:
-		return AlgEdDSA, nil
 	case crypto.KeyTypeMlDSA87:
 		return AlgMLDSA87, nil
 	default:
