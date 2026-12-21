@@ -73,7 +73,7 @@ func createResult(data interface{}, err error) js.Value {
 // Args: keyType (string), password (string), parent (string, optional), entropy (int, optional)
 func generateWallet(this js.Value, args []js.Value) interface{} {
 	// Parse arguments with defaults
-	keyTypeStr := "secp256k1"
+	keyTypeStr := crypto.DEFAULT_KEY_TYPE.String()
 	password := ""
 	parent := ""
 	entropyBits := 256
@@ -127,7 +127,7 @@ func walletFromMnemonic(this js.Value, args []js.Value) interface{} {
 
 	mnemonic := args[0].String()
 	password := ""
-	keyTypeStr := "secp256k1"
+	keyTypeStr := crypto.DEFAULT_KEY_TYPE.String()
 
 	if len(args) > 1 && !args[1].IsUndefined() && !args[1].IsNull() {
 		password = args[1].String()
@@ -169,7 +169,7 @@ func walletFromHex(this js.Value, args []js.Value) interface{} {
 
 	publicKeyHex := args[0].String()
 	privateKeyHex := args[1].String()
-	keyTypeStr := "secp256k1"
+	keyTypeStr := crypto.DEFAULT_KEY_TYPE.String()
 
 	if len(args) > 2 && !args[2].IsUndefined() && !args[2].IsNull() {
 		keyTypeStr = args[2].String()
@@ -241,7 +241,7 @@ func signMessage(this js.Value, args []js.Value) interface{} {
 	publicKeyHex := args[0].String()
 	privateKeyHex := args[1].String()
 	message := args[2].String()
-	keyTypeStr := "secp256k1"
+	keyTypeStr := crypto.DEFAULT_KEY_TYPE.String()
 
 	if len(args) > 3 && !args[3].IsUndefined() && !args[3].IsNull() {
 		keyTypeStr = args[3].String()
@@ -289,7 +289,7 @@ func verifySignature(this js.Value, args []js.Value) interface{} {
 	publicKeyHex := args[0].String()
 	message := args[1].String()
 	signatureHex := args[2].String()
-	keyTypeStr := "secp256k1"
+	keyTypeStr := crypto.DEFAULT_KEY_TYPE.String()
 
 	if len(args) > 3 && !args[3].IsUndefined() && !args[3].IsNull() {
 		keyTypeStr = args[3].String()
@@ -341,7 +341,7 @@ func hashMessage(this js.Value, args []js.Value) interface{} {
 	}
 
 	message := args[0].String()
-	keyTypeStr := "secp256k1"
+	keyTypeStr := crypto.DEFAULT_KEY_TYPE.String()
 
 	if len(args) > 1 && !args[1].IsUndefined() && !args[1].IsNull() {
 		keyTypeStr = args[1].String()

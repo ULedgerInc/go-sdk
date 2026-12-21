@@ -216,7 +216,7 @@ func TestVerifySignedResolutionRequiresResolutionDomain(t *testing.T) {
 	}
 	payloadB64 := base64.RawURLEncoding.EncodeToString([]byte(`{"id":"did:ulnet:chain-1:aa11"}`))
 	input := resolutionSigningInput(freshnessJSON, payloadB64)
-	for _, kt := range []crypto.KeyType{crypto.KeyTypeMlDSA87, crypto.KeyTypeMlDSA87, crypto.KeyTypeMlDSA87} {
+	for _, kt := range []crypto.KeyType{crypto.KeyTypeMlDSA87} {
 		key := seededKey(t, kt)
 		envelope := func(sig []byte, err error) transaction.SignedResolutionEnvelope {
 			t.Helper()

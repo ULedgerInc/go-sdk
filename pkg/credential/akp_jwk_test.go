@@ -169,8 +169,8 @@ func TestAkpJwkRoundTripsAKey(t *testing.T) {
 // wrongly from reaching a verifier: a curve key has coordinates this shape
 // drops, and an ML-DSA-87 key is exactly 2592 bytes.
 func TestAkpJwkRefusesWhatItCannotRepresent(t *testing.T) {
-	if _, err := NewAkpJwk(crypto.KeyTypeMlDSA87, "00ff"); err == nil {
-		t.Error("a curve key must not encode as AKP")
+	if _, err := NewAkpJwk(crypto.KeyTypeUnset, "00ff"); err == nil {
+		t.Error("a key type with no AKP algorithm must be refused")
 	}
 	if _, err := NewAkpJwk(crypto.KeyTypeMlDSA87, "00ff"); err == nil {
 		t.Error("a key of the wrong length must be refused")
@@ -196,22 +196,22 @@ func TestAkpJwkRefusesWhatItCannotRepresent(t *testing.T) {
 	}
 }
 
-// TestHeaderJwkDecodesIntoTheArmItsKtyNames pins the dispatch. Reading an AKP
-// key as a curve key, or the reverse, would hand a verifier a key with no
-// material in it.
-func TestHeaderJwkDecodesIntoTheArmItsKtyNames(t *testing.T) {
-	for name, wantAkp := range map[string]bool{"mldsa87": true} {
-		v := loadVector(t, name)
-		header, _, _, _, err := ParseCompactJWS(v.IdentityCredentialJws)
-		if err != nil {
-			t.Fatalf("%s: ParseCompactJWS: %v", name, err)
-		}
-		if header.Jwk == nil {
-			t.Fatalf("%s: header carries no jwk", name)
-		}
-		if (header.Jwk.Akp != nil) != wantAkp || (header.Jwk.Curve != nil) == wantAkp {
-			t.Errorf("%s: decoded into the wrong arm: %+v", name, header.Jwk)
-		}
+// TestHeaderJwkDecodesTheKtyItNames pins the dispatch. A header whose kty is
+// anything but AKP is refused, so a verifier is never handed a shape with no
+// key material in it.
+func TestHeaderJwkDecodesTheKtyItNames(t *testing.T) {
+	v := loadVector(t, "mldsa87")
+	header, _, _, _, err := ParseCompactJWS(v.IdentityCredentialJws)
+	if err != nil {
+		t.Fatalf("ParseCompactJWS: %v", err)
+	}
+	if header.Jwk == nil || header.Jwk.Akp == nil {
+		t.Fatalf("header carries no AKP jwk: %+v", header.Jwk)
+	}
+
+	var decoded HeaderJwk
+	if err := json.Unmarshal([]byte(`{"kty":"OKP","crv":"Ed25519","x":"AAAA"}`), &decoded); err == nil {
+		t.Error("a jwk whose kty is not AKP must be refused")
 	}
 }
 

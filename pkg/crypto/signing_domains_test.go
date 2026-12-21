@@ -1,7 +1,6 @@
 package crypto
 
 import (
-	"crypto/ed25519"
 	"errors"
 	"strings"
 	"testing"
@@ -261,10 +260,11 @@ func TestPrivateKeyFromHexRefusesSplicedBlob(t *testing.T) {
 		// splice copies another key's copy of that field into this blob.
 		splice func(mine, theirs []byte) []byte
 	}{
-		{KeyTypeMlDSA87, "public key", func(mine, theirs []byte) []byte {
+		// rho is the first 32 bytes of an ML-DSA blob, ahead of the key and tr.
+		{KeyTypeMlDSA87, "rho", func(mine, theirs []byte) []byte {
 			spliced := make([]byte, len(mine))
 			copy(spliced, mine)
-			copy(spliced[ed25519.SeedSize:], theirs[ed25519.SeedSize:])
+			copy(spliced[:32], theirs[:32])
 			return spliced
 		}},
 		// tr sits at bytes 64..128 of an ML-DSA blob, after rho and key.
@@ -277,7 +277,7 @@ func TestPrivateKeyFromHexRefusesSplicedBlob(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		t.Run(c.keyType.String(), func(t *testing.T) {
+		t.Run(c.field, func(t *testing.T) {
 			mine, err := HexToBytes(source[c.keyType].GetPrivateKeyHex())
 			if err != nil {
 				t.Fatalf("decoding the private key: %v", err)

@@ -15,23 +15,26 @@ import (
 
 func TestParseKeyType(t *testing.T) {
 	for in, want := range map[string]crypto.KeyType{
-		"secp256k1": crypto.KeyTypeMlDSA87,
-		"MLDSA87":   crypto.KeyTypeMlDSA87,
-		"Ed25519":   crypto.KeyTypeMlDSA87,
+		"mldsa87": crypto.KeyTypeMlDSA87,
+		"MLDSA87": crypto.KeyTypeMlDSA87,
+		"MlDsa87": crypto.KeyTypeMlDSA87,
 	} {
 		got, err := parseKeyType(in)
 		if err != nil || got != want {
 			t.Errorf("parseKeyType(%q) = %v, %v; want %v", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"", "mldsa-87", "rsa"} {
+	// The retired names sit here: a build that still took them would mint a
+	// wallet this SDK can no longer sign with.
+	for _, in := range []string{"", "mldsa-87", "rsa", "secp256k1", "ed25519"} {
 		if _, err := parseKeyType(in); err == nil {
 			t.Errorf("parseKeyType(%q) accepted an unknown key type", in)
 		}
 	}
 }
 
-// An unknown key type must reach JavaScript as a failure, not as a secp256k1 wallet.
+// An unknown key type must reach JavaScript as a failure, never as a wallet
+// minted under the default.
 func TestGenerateWalletRejectsUnknownKeyType(t *testing.T) {
 	res := generateWallet(js.Undefined(), []js.Value{js.ValueOf("mldsa-87")}).(js.Value)
 	if res.Get("success").Bool() {

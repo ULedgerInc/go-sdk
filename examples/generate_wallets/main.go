@@ -74,9 +74,9 @@ func main() {
 			&cli.StringFlag{
 				Name:        "keyType",
 				Aliases:     []string{"k"},
-				Usage:       "Key type (secp256k1, mldsa87, ed25519)",
-				Value:       "secp256k1",
-				DefaultText: "secp256k1",
+				Usage:       "Key type (" + crypto.KnownKeyTypeNames() + ")",
+				Value:       crypto.DEFAULT_KEY_TYPE.String(),
+				DefaultText: crypto.DEFAULT_KEY_TYPE.String(),
 				Action: func(ctx context.Context, cmd *cli.Command, str string) error {
 					var err error
 					keyType, err = getKeyType(str)

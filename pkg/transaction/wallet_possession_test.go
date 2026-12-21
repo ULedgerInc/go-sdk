@@ -21,7 +21,7 @@ func TestWalletPossessionSigningBytesVector(t *testing.T) {
 }
 
 func TestProveWalletPossessionVerifies(t *testing.T) {
-	for _, kt := range []crypto.KeyType{crypto.KeyTypeMlDSA87, crypto.KeyTypeMlDSA87} {
+	for _, kt := range []crypto.KeyType{crypto.KeyTypeMlDSA87} {
 		w, _, err := wallet.GenerateNewWallet("pw", kt, "parent-addr", nil, wallet.DefaultEntropy)
 		if err != nil {
 			t.Fatalf("GenerateNewWallet: %v", err)
