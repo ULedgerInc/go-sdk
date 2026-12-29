@@ -118,7 +118,12 @@ func akpHeaderJwk(t *testing.T, key crypto.ULKey) *HeaderJwk {
 // check except the one it pins.
 func mintCredential(t *testing.T, key crypto.ULKey, alg string, jwk *HeaderJwk, chainId string) string {
 	t.Helper()
-	header, err := json.Marshal(Header{Alg: alg, Typ: TypVCJWT, Jwk: jwk})
+	return mintCredentialWithHeader(t, key, Header{Alg: alg, Typ: TypVCJWT, Jwk: jwk}, chainId)
+}
+
+func mintCredentialWithHeader(t *testing.T, key crypto.ULKey, h Header, chainId string) string {
+	t.Helper()
+	header, err := json.Marshal(h)
 	if err != nil {
 		t.Fatal(err)
 	}

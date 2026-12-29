@@ -45,8 +45,8 @@ func (h *HeaderJwk) UnmarshalJSON(data []byte) error {
 	}
 	// Check before decoding, because each shape drops the members it has no
 	// field for, so a private member would vanish silently.
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(data, &members); err != nil {
+	members, err := screenMemberNames(data, akpMembers)
+	if err != nil {
 		return fmt.Errorf("invalid jwk: %w", err)
 	}
 	for _, member := range privateJwkMembers {
@@ -60,6 +60,11 @@ func (h *HeaderJwk) UnmarshalJSON(data []byte) error {
 	var akp AkpJwk
 	if err := json.Unmarshal(data, &akp); err != nil {
 		return fmt.Errorf("invalid AKP jwk: %w", err)
+	}
+	// A caller pinning its own key never reads this one, so it is checked
+	// here, where a stock library refuses it whichever key verifies.
+	if _, err := akp.PublicKeyHex(); err != nil {
+		return err
 	}
 	h.Akp = &akp
 	return nil
@@ -98,6 +103,9 @@ func ParseCompactJWS(token string) (Header, []byte, []byte, []byte, error) {
 	headerJSON, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
 		return Header{}, nil, nil, nil, fmt.Errorf("invalid jws header encoding: %w", err)
+	}
+	if err := screenJOSEHeader(headerJSON); err != nil {
+		return Header{}, nil, nil, nil, fmt.Errorf("invalid jws header: %w", err)
 	}
 	var header Header
 	if err := json.Unmarshal(headerJSON, &header); err != nil {

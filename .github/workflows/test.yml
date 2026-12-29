@@ -1,0 +1,29 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: ["main", "dev"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - run: go vet ./...
+
+      # TestNewTransactionSession needs a node listening on localhost:8080.
+      - run: go test -count=1 -skip '^TestNewTransactionSession$' ./...
+
+      # The wasm package builds for js/wasm alone, so the run above skips it.
+      - run: ./wasm/build.sh --test
