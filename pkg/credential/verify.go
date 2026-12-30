@@ -28,14 +28,20 @@ const (
 	// it to the block signer of the issuing chain, so the two travel
 	// together and an empty ProofPackage is refused.
 	KeySourceHeader
+	// KeySourceKeySet looks the key up in KeySet by the token's kid, which is
+	// how a compact token is verified. Anyone can serve a key set, so
+	// ProofPackage is required here for the same reason as above.
+	KeySourceKeySet
 )
 
 type VerifyOptions struct {
 	KeyType crypto.KeyType
 	// SignerPublicKeyHex pins the signing key. Leaving it empty needs
-	// KeySource set to KeySourceHeader, or verification fails closed.
+	// KeySource set to one of the other sources, or verification fails closed.
 	SignerPublicKeyHex string
 	KeySource          KeySource
+	// KeySet is what KeySourceKeySet reads, as Client.FetchKeySet returns it.
+	KeySet *JwkSet
 	// ProofPackage, if set, cross-checks the issuer key against the proof
 	// block's proposer key, so on multi-node councils it only passes when
 	// the referenced block was proposed by the issuing node; it fails closed
@@ -48,9 +54,9 @@ type VerifyOptions struct {
 }
 
 // VerifyCredentialJWT verifies a ULedger verifiable credential JWT entirely
-// offline: tamper-evident under operator honesty. The signer key is either
-// pinned by the caller or self-sourced from the JWS header; passing a
-// ProofPackage additionally cross-checks the issuer key against the block
+// offline: tamper-evident under operator honesty. The signer key is pinned by
+// the caller, self-sourced from the JWS header or looked up in a key set;
+// passing a ProofPackage additionally cross-checks the issuer key against the block
 // signer the proof was served with, and requires that block to be signed by
 // the key it names. That refuses a package built by hand. A forger still signs
 // their own block with the key they are claiming, so run
@@ -73,6 +79,9 @@ func VerifyCredentialJWT(token string, opts VerifyOptions) (*CredentialPayload, 
 	if opts.KeySource == KeySourceHeader && opts.ProofPackage == nil {
 		return nil, fmt.Errorf("KeySourceHeader needs a ProofPackage to bind the token's key to its chain")
 	}
+	if opts.KeySource == KeySourceKeySet && opts.ProofPackage == nil {
+		return nil, fmt.Errorf("KeySourceKeySet needs a ProofPackage to bind the served key to its chain")
+	}
 	signerKey := opts.SignerPublicKeyHex
 	if signerKey == "" && opts.KeySource == KeySourceHeader {
 		// Say which of the two things went wrong. A token minted before the
@@ -87,8 +96,18 @@ func VerifyCredentialJWT(token string, opts VerifyOptions) (*CredentialPayload, 
 		}
 		signerKey = fromHeader
 	}
+	if signerKey == "" && opts.KeySource == KeySourceKeySet {
+		if opts.KeySet == nil {
+			return nil, fmt.Errorf("KeySourceKeySet needs a KeySet")
+		}
+		fromSet, err := opts.KeySet.PublicKeyHex(header.Kid)
+		if err != nil {
+			return nil, fmt.Errorf("signer key from the key set: %w", err)
+		}
+		signerKey = fromSet
+	}
 	if signerKey == "" {
-		return nil, fmt.Errorf("no signer public key available: pin SignerPublicKeyHex, or set KeySource to KeySourceHeader to trust the self-asserted key the token carries")
+		return nil, fmt.Errorf("no signer public key available: pin SignerPublicKeyHex, or set KeySource to KeySourceHeader to trust the self-asserted key the token carries, or KeySourceKeySet to look it up")
 	}
 
 	payloadJSON, err := VerifyJWS(token, opts.KeyType, signerKey)

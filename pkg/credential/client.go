@@ -142,3 +142,30 @@ func (c *Client) FetchStatusList(blockchainId, listId string) (string, error) {
 	}
 	return strings.TrimSpace(string(body)), nil
 }
+
+// FetchKeySet reads the key a node signs a chain's credentials with, which a
+// compact credential names and leaves out. The address is the one this client
+// was built with: a token never says where its own key is fetched from. Every
+// call makes a request. A node lets a verifier keep the set for five minutes,
+// so reuse it between tokens.
+func (c *Client) FetchKeySet(blockchainId string) (*JwkSet, error) {
+	url := fmt.Sprintf("%s/identity/credentials/keys/%s", c.nodeEndpoint, blockchainId)
+	resp, err := c.httpClient.Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("server returned unexpected status code: %d, message:%s", resp.StatusCode, body)
+	}
+	var set JwkSet
+	if err := json.Unmarshal(body, &set); err != nil {
+		return nil, fmt.Errorf("invalid key set: %w", err)
+	}
+	return &set, nil
+}
