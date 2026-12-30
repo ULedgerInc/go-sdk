@@ -1,8 +1,6 @@
 package wallet
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -219,11 +217,15 @@ func GetWalletFromHex(publicKeyHex, privateKeyHex string, keyType crypto.KeyType
 	return wallet, nil
 }
 
-// Gets the SHA-256 hash of the lowercase public key hex string.
+// ParseAddress is crypto.KeyFingerprint of the public key: the SHA-256 of the
+// key bytes, in lowercase hex. An empty key or one that is not hex has no
+// address and returns "", which callers have to refuse.
 func ParseAddress(publicKeyHex string) string {
-	lower := strings.ToLower(publicKeyHex)
-	d := sha256.Sum256([]byte(lower))
-	return hex.EncodeToString(d[:])
+	address, err := crypto.KeyFingerprint(publicKeyHex)
+	if err != nil {
+		return ""
+	}
+	return address
 }
 
 // Creates a new wallet from a BIP-39 mnemonic phrase.

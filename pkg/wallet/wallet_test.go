@@ -61,9 +61,29 @@ func TestGetAddressFromWallet(t *testing.T) {
 		t.Errorf("GetPrivateKeyHex() returned %s, want %s", wallet.key.GetPrivateKeyHex(), privateKeyHex)
 	}
 
-	expectedAddress := "48a8281887edd01ce905cf1afab9655d71990f35ade0825bc39f42e0f662b5c3"
+	expectedAddress := "b66d19391e0282a05c18f0fbfbfb9c51752bfc7d53a34a3ba5c752a662feb4ac"
 	if !strings.EqualFold(wallet.Address, expectedAddress) {
 		t.Errorf("GetAddressFromWallet() returned %s, want %s", wallet.Address, expectedAddress)
+	}
+}
+
+// The address here is pinned to one value in the node and both Go SDKs. A
+// repository that hashes anything other than the key bytes derives an address
+// the others refuse.
+func TestParseAddressHashesTheKeyBytes(t *testing.T) {
+	const want = "afafc56fafa11067811a11ab7beaf96b3a40bf7009300356a7f2c4cd7bcbc088"
+	for _, publicKey := range []string{"0a1b2c3d", "0A1B2C3D"} {
+		if got := ParseAddress(publicKey); got != want {
+			t.Errorf("ParseAddress(%q) = %q, want %q", publicKey, got, want)
+		}
+	}
+}
+
+func TestParseAddressRefusesUnusableKeys(t *testing.T) {
+	for _, publicKey := range []string{"", "abc", "not hex", "0x0a1b2c3d"} {
+		if got := ParseAddress(publicKey); got != "" {
+			t.Errorf("ParseAddress(%q) = %q, want no address", publicKey, got)
+		}
 	}
 }
 

@@ -42,6 +42,20 @@ func TestGenerateWalletRejectsUnknownKeyType(t *testing.T) {
 	}
 }
 
+// A key with no address must reach JavaScript as a failure, never as a success
+// carrying an empty address.
+func TestParseAddressRejectsAnUnusableKey(t *testing.T) {
+	res := parseAddress(js.Undefined(), []js.Value{js.ValueOf("not hex")}).(js.Value)
+	if res.Get("success").Bool() {
+		t.Fatalf("parseAddress accepted a key that is not hex: %v", res.Get("data"))
+	}
+
+	res = parseAddress(js.Undefined(), []js.Value{js.ValueOf("0a1b2c3d")}).(js.Value)
+	if !res.Get("success").Bool() {
+		t.Fatalf("parseAddress refused a usable key: %s", res.Get("error").String())
+	}
+}
+
 func TestCreateResultReportsMarshalFailure(t *testing.T) {
 	res := createResult(make(chan int), nil)
 	if res.Get("success").Bool() || res.Get("error").IsNull() {
