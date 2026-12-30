@@ -433,6 +433,9 @@ func parseAddress(this js.Value, args []js.Value) interface{} {
 
 	publicKeyHex := args[0].String()
 	address := wallet.ParseAddress(publicKeyHex)
+	if address == "" {
+		return createResult(nil, fmt.Errorf("publicKeyHex is empty or not hex"))
+	}
 
 	return createResult(map[string]interface{}{
 		"address": address,
