@@ -145,7 +145,9 @@ func (c *Client) FetchStatusList(blockchainId, listId string) (string, error) {
 
 // FetchKeySet reads the key a node signs a chain's credentials with, which a
 // compact credential names and leaves out. The address is the one this client
-// was built with: a token never says where its own key is fetched from.
+// was built with: a token never says where its own key is fetched from. Every
+// call makes a request. A node lets a verifier keep the set for five minutes,
+// so reuse it between tokens.
 func (c *Client) FetchKeySet(blockchainId string) (*JwkSet, error) {
 	url := fmt.Sprintf("%s/identity/credentials/keys/%s", c.nodeEndpoint, blockchainId)
 	resp, err := c.httpClient.Get(url)
