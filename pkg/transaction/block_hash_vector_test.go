@@ -292,3 +292,33 @@ func TestBlockHashMatchesTheCorpus(t *testing.T) {
 		}
 	}
 }
+
+func TestBlockHashCoversTimestamp(t *testing.T) {
+	hashAt := func(timestamp string) string {
+		var b UL_Block
+		if err := json.Unmarshal([]byte(`{"timestamp":"`+timestamp+`"}`), &b); err != nil {
+			t.Fatalf("decode a block stamped %s: %v", timestamp, err)
+		}
+		raw, err := json.Marshal(b)
+		if err != nil {
+			t.Fatalf("encode a block stamped %s: %v", timestamp, err)
+		}
+		var again UL_Block
+		if err := json.Unmarshal(raw, &again); err != nil {
+			t.Fatalf("decode the encoded block: %v", err)
+		}
+		if !bytes.Equal(again.GetHashData(), b.GetHashData()) {
+			t.Errorf("a block stamped %s hashes differently after JSON", timestamp)
+		}
+		return blockHash(b, crypto.HASH_SHA3_512)
+	}
+	original := hashAt("2026-12-31T10:00:00Z")
+	for _, other := range []string{"2026-12-31T10:00:01Z", "2026-12-31T10:00:00.000000001Z", "0001-01-01T00:00:00Z"} {
+		if hashAt(other) == original {
+			t.Errorf("a block stamped %s has the hash of one stamped 2026-12-31T10:00:00Z", other)
+		}
+	}
+	if hashAt("2026-12-31T11:00:00+01:00") != original {
+		t.Error("the same instant in another time zone changed the block hash")
+	}
+}
