@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math/bits"
+	"time"
 
 	"github.com/ULedgerInc/go-sdk/pkg/crypto"
 	"golang.org/x/crypto/sha3"
@@ -44,8 +45,10 @@ type BlockCheckpoint struct {
 type UL_Block struct {
 	BlockchainId      string `json:"blockchainId"`
 	PreviousBlockHash string `json:"previousBlockHash"`
-	NodeSignature     string `json:"nodeSignature"`
-	InstanceId        string `json:"instanceId"`
+	// Timestamp is set by the leader and covered by the block hash.
+	Timestamp     time.Time `json:"timestamp"`
+	NodeSignature string    `json:"nodeSignature"`
+	InstanceId    string    `json:"instanceId"`
 	// SignerPublicKey is the key InstanceId fingerprints, and SignerKeyType names
 	// the algorithm it and NodeSignature use. Both travel with the block so a
 	// reader verifies it with no council to ask and no key type supplied by the
@@ -152,6 +155,14 @@ func (b UL_Block) GetHashData() []byte {
 	writeField(b.InstanceId)
 	writeField(b.SignerPublicKey)
 	writeField(b.SignerKeyType.String())
+
+	// Seconds and nanoseconds are separate because one 64-bit nanosecond count
+	// wraps every 584 years, so two timestamps would share a hash.
+	var ts [12]byte
+	binary.BigEndian.PutUint64(ts[:8], uint64(b.Timestamp.Unix()))
+	binary.BigEndian.PutUint32(ts[8:], uint32(b.Timestamp.Nanosecond()))
+	buf.WriteString("|timestamp|")
+	buf.Write(ts[:])
 
 	return buf.Bytes()
 }
